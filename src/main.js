@@ -15,6 +15,8 @@ const hudLevel = document.getElementById('hud-level');
 const hudLoot = document.getElementById('hud-loot');
 const hudRopeType = document.getElementById('hud-rope-type');
 const hudRopeIcon = document.getElementById('hud-rope-icon');
+const hudModeIcon = document.getElementById('hud-mode-icon');
+const hudModeLabel = document.getElementById('hud-mode-label');
 const hudRoomTag = document.getElementById('hud-room-tag');
 const hudTimer = document.getElementById('hud-timer');
 const tensionBar = document.getElementById('tension-bar');
@@ -33,6 +35,16 @@ const btnSound = document.getElementById('btn-sound');
 const btnTiltShift = document.getElementById('btn-tiltshift');
 const btnWhistle = document.getElementById('btn-whistle');
 
+const modeBtnSelf = document.getElementById('mode-btn-self');
+const modeBtnOnline = document.getElementById('mode-btn-online');
+const selfCharSection = document.getElementById('self-char-section');
+const onlineWaitingSection = document.getElementById('online-waiting-section');
+const onlineLobbyStatus = document.getElementById('online-lobby-status');
+const onlinePlayerCards = document.getElementById('online-player-cards');
+const btnSimJoin = document.getElementById('btn-sim-join');
+const btnSimAllReady = document.getElementById('btn-sim-all-ready');
+
+const selectArenaScale = document.getElementById('select-arena-scale');
 const countButtons = Array.from(document.querySelectorAll('.count-btn'));
 const charSlotsContainer = document.getElementById('character-slots');
 const selectRoom = document.getElementById('select-room');
@@ -51,20 +63,20 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.2;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 140);
-camera.position.set(0, 11, 17);
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 180);
+camera.position.set(0, 11.5, 18);
 
 const composer = new EffectComposer(renderer);
 const renderPass = new RenderPass(scene, camera);
 composer.addPass(renderPass);
 
 const bokehPass = new BokehPass(scene, camera, {
-  focus: 16.5,
-  aperture: 0.00045,
-  maxblur: 0.0075
+  focus: 17.5,
+  aperture: 0.00038,
+  maxblur: 0.0065
 });
 composer.addPass(bokehPass);
 
@@ -73,18 +85,18 @@ composer.addPass(outputPass);
 
 let tiltShiftEnabled = true;
 
-// --- Lighting (Warm Toy-World Diorama Aesthetics) ---
-const hemiLight = new THREE.HemisphereLight(0xfff1e6, 0x3b2854, 1.15);
+// --- Vivid Lighting ---
+const hemiLight = new THREE.HemisphereLight(0xfff5e4, 0x3a2559, 1.3);
 scene.add(hemiLight);
 
-const dirLight = new THREE.DirectionalLight(0xfff6e5, 1.85);
-dirLight.position.set(10, 22, 14);
+const dirLight = new THREE.DirectionalLight(0xfff7e6, 2.0);
+dirLight.position.set(12, 24, 15);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.width = 2048;
 dirLight.shadow.mapSize.height = 2048;
 dirLight.shadow.camera.near = 2;
-dirLight.shadow.camera.far = 60;
-const d = 20;
+dirLight.shadow.camera.far = 75;
+const d = 26;
 dirLight.shadow.camera.left = -d;
 dirLight.shadow.camera.right = d;
 dirLight.shadow.camera.top = d;
@@ -92,17 +104,208 @@ dirLight.shadow.camera.bottom = -d;
 dirLight.shadow.bias = -0.0005;
 scene.add(dirLight);
 
-const rimLight = new THREE.PointLight(0x00e5ff, 1.4, 32);
-rimLight.position.set(-10, 8, -8);
+const rimLight = new THREE.PointLight(0x4cc9f0, 1.65, 38);
+rimLight.position.set(-12, 9, -9);
 scene.add(rimLight);
 
+const warmAccentLight = new THREE.PointLight(0xff9f43, 1.35, 34);
+warmAccentLight.position.set(11, 8, 9);
+scene.add(warmAccentLight);
+
 // --- Lobby & Multiplayer Configuration State ---
+// playMode: 'self' (Tự chơi - tự chọn số lượng & điều khiển từng người) | 'online' (Nhiều người chơi online - đợi đủ người & tự chọn nhân vật)
+let playMode = 'self';
+let arenaScaleMode = 'balanced'; // 'compact' | 'balanced' | 'wide'
 let selectedPlayerCount = 2; // 1..5
-let selectedCharIds = ['pip', 'momo', 'kiki', 'bobo', 'zuzu'];
+let selectedCharIds = ['cat_meme', 'dog_meme', 'panda_meme', 'cow_meme', 'duck_meme'];
 let currentRoomCode = 'PHÒNG #101';
 let traitorEnabled = false;
 let aiAssistEnabled = true;
 let traitorCharId = null;
+
+// Online lobby state: slots represent connected online players up to selectedPlayerCount
+let onlineSlots = [];
+const ONLINE_BOT_NAMES = ['Bé Miu Online', 'Cậu Vàng Net', 'Gấu Trúc WiFi', 'Bò Sữa Ping99', 'Vịt Quạc 5G'];
+
+function syncOnlineSlots() {
+  const next = [];
+  for (let i = 0; i < selectedPlayerCount; i++) {
+    const existing = onlineSlots[i];
+    const defaultChar = CHARACTER_ROSTER[i % CHARACTER_ROSTER.length].id;
+    const chosenChar = existing && CHARACTER_ROSTER.some(c => c.id === existing.charId)
+      ? existing.charId
+      : defaultChar;
+    next.push({
+      slotIndex: i,
+      playerName: existing ? existing.playerName : (i === 0 ? 'Bạn (Host)' : ONLINE_BOT_NAMES[i % ONLINE_BOT_NAMES.length]),
+      joined: existing ? existing.joined : (i === 0),
+      ready: existing ? existing.ready : false,
+      charId: chosenChar
+    });
+  }
+  onlineSlots = next;
+}
+
+function areAllOnlinePlayersReady() {
+  if (playMode !== 'online') return true;
+  if (onlineSlots.length !== selectedPlayerCount) return false;
+  return onlineSlots.every(s => s.joined && s.ready);
+}
+
+function updateStartButtonState() {
+  if (playMode === 'online') {
+    const joinedCount = onlineSlots.filter(s => s.joined).length;
+    const readyCount = onlineSlots.filter(s => s.joined && s.ready).length;
+    const allOk = joinedCount === selectedPlayerCount && readyCount === selectedPlayerCount;
+    btnPlayCoop.disabled = !allOk;
+    btnPlayCoop.textContent = allOk
+      ? '🚀 ĐỦ NGƯỜI & SẴN SÀNG — VÀO TRẬN!'
+      : `⏳ ĐỢI ĐỦ NGƯỜI & SẴN SÀNG (${readyCount}/${selectedPlayerCount})`;
+  } else {
+    btnPlayCoop.disabled = false;
+    btnPlayCoop.textContent = '🚀 BẮT ĐẦU PHI VỤ NGAY!';
+  }
+}
+
+function renderOnlineLobby() {
+  syncOnlineSlots();
+  const joinedCount = onlineSlots.filter(s => s.joined).length;
+  const readyCount = onlineSlots.filter(s => s.joined && s.ready).length;
+  const allOk = joinedCount === selectedPlayerCount && readyCount === selectedPlayerCount;
+
+  onlineLobbyStatus.classList.toggle('ready-all', allOk);
+  if (allOk) {
+    onlineLobbyStatus.textContent = `✅ Đã đủ ${selectedPlayerCount}/${selectedPlayerCount} người chơi vào phòng & đã tự chọn nhân vật Sẵn Sàng! Bấm nút bên dưới để bắt đầu.`;
+  } else {
+    onlineLobbyStatus.textContent = `⏳ Phòng ${currentRoomCode}: Đã vào ${joinedCount}/${selectedPlayerCount} người · Sẵn sàng ${readyCount}/${selectedPlayerCount}. Mọi người cần vào phòng, chọn nhân vật meme & bấm Sẵn Sàng!`;
+  }
+
+  onlinePlayerCards.innerHTML = '';
+  onlineSlots.forEach((slot, idx) => {
+    const card = document.createElement('div');
+    card.className = `online-slot-card ${slot.joined && slot.ready ? 'is-ready' : ''}`;
+
+    const rosterObj = CHARACTER_ROSTER.find(c => c.id === slot.charId) || CHARACTER_ROSTER[0];
+    const optionsHtml = CHARACTER_ROSTER.map(c =>
+      `<option value="${c.id}" ${c.id === slot.charId ? 'selected' : ''}>${c.emoji} ${c.name}</option>`
+    ).join('');
+
+    if (!slot.joined) {
+      card.innerHTML = `
+        <div class="online-slot-top">
+          <span>Ghế #${idx + 1}: Đang chờ...</span>
+          <span class="ready-pill">Chưa vào</span>
+        </div>
+        <button type="button" class="ready-toggle-btn" data-join="${idx}">➕ Người Chơi #${idx + 1} Vào Phòng</button>
+      `;
+    } else {
+      card.innerHTML = `
+        <div class="online-slot-top">
+          <span>${rosterObj.emoji} ${slot.playerName}</span>
+          <span class="ready-pill ${slot.ready ? 'ok' : ''}">${slot.ready ? '✔ Sẵn sàng' : 'Đang chọn'}</span>
+        </div>
+        <select class="char-select online-char-select" data-slot="${idx}">${optionsHtml}</select>
+        <button type="button" class="ready-toggle-btn ${slot.ready ? 'is-ready' : ''}" data-ready="${idx}">
+          ${slot.ready ? '✅ Đã Sẵn Sàng (Bấm hủy)' : '✋ Xác Nhận Sẵn Sàng'}
+        </button>
+      `;
+    }
+    onlinePlayerCards.appendChild(card);
+  });
+
+  onlinePlayerCards.querySelectorAll('[data-join]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const idx = Number(e.target.dataset.join);
+      onlineSlots[idx].joined = true;
+      onlineSlots[idx].ready = false;
+      sfx.pickup();
+      showToast(`🌐 ${onlineSlots[idx].playerName} đã vào ${currentRoomCode}! Hãy chọn nhân vật & bấm Sẵn sàng.`);
+      renderOnlineLobby();
+      updateStartButtonState();
+    });
+  });
+
+  onlinePlayerCards.querySelectorAll('.online-char-select').forEach((sel) => {
+    sel.addEventListener('change', (e) => {
+      const idx = Number(e.target.dataset.slot);
+      const chosenId = e.target.value;
+      const prevId = onlineSlots[idx].charId;
+      const conflictIdx = onlineSlots.findIndex((s, i) => i !== idx && s.joined && s.charId === chosenId);
+      if (conflictIdx !== -1) {
+        onlineSlots[conflictIdx].charId = prevId;
+        onlineSlots[conflictIdx].ready = false;
+      }
+      onlineSlots[idx].charId = chosenId;
+      onlineSlots[idx].ready = false;
+      renderOnlineLobby();
+      updateStartButtonState();
+    });
+  });
+
+  onlinePlayerCards.querySelectorAll('[data-ready]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const idx = Number(e.target.dataset.ready);
+      onlineSlots[idx].ready = !onlineSlots[idx].ready;
+      sfx.jump();
+      renderOnlineLobby();
+      updateStartButtonState();
+    });
+  });
+}
+
+btnSimJoin.addEventListener('click', () => {
+  syncOnlineSlots();
+  for (const s of onlineSlots) {
+    if (!s.joined) {
+      s.joined = true;
+      s.ready = false;
+    }
+  }
+  sfx.pickup();
+  showToast('🌐 Đã đủ người chơi vào phòng! Từng người có thể tự chọn nhân vật & bấm Sẵn sàng.');
+  renderOnlineLobby();
+  updateStartButtonState();
+});
+
+btnSimAllReady.addEventListener('click', () => {
+  syncOnlineSlots();
+  for (const s of onlineSlots) {
+    s.joined = true;
+    s.ready = true;
+  }
+  sfx.win();
+  showToast('⚡ Tất cả người chơi online đã chọn nhân vật và Sẵn sàng!');
+  renderOnlineLobby();
+  updateStartButtonState();
+});
+
+function setPlayMode(mode) {
+  playMode = mode;
+  modeBtnSelf.classList.toggle('active', mode === 'self');
+  modeBtnOnline.classList.toggle('active', mode === 'online');
+
+  if (mode === 'online') {
+    selfCharSection.classList.add('hidden');
+    onlineWaitingSection.classList.remove('hidden');
+    renderOnlineLobby();
+  } else {
+    selfCharSection.classList.remove('hidden');
+    onlineWaitingSection.classList.add('hidden');
+    renderCharacterSlots();
+  }
+  updateStartButtonState();
+}
+
+modeBtnSelf.addEventListener('click', () => setPlayMode('self'));
+modeBtnOnline.addEventListener('click', () => setPlayMode('online'));
+
+selectArenaScale.addEventListener('change', () => {
+  arenaScaleMode = selectArenaScale.value;
+  if (gameState === 'playing') {
+    loadLevel(currentLevelIdx);
+    showToast(`🗺️ Đã chuyển bối cảnh sân chơi sang: ${selectArenaScale.selectedOptions[0].text}`);
+  }
+});
 
 function renderCharacterSlots() {
   charSlotsContainer.innerHTML = '';
@@ -113,16 +316,16 @@ function renderCharacterSlots() {
     slot.className = 'char-slot';
 
     const optionsHtml = CHARACTER_ROSTER.map(c =>
-      `<option value="${c.id}" ${c.id === rosterInfo.id ? 'selected' : ''}>${c.name}</option>`
+      `<option value="${c.id}" ${c.id === rosterInfo.id ? 'selected' : ''}>${c.emoji} ${c.name}</option>`
     ).join('');
 
     slot.innerHTML = `
       <div class="char-slot-header">
-        <span class="char-swatch" style="background:${rosterInfo.hex}"></span>
+        <span class="char-emoji-badge">${rosterInfo.emoji}</span>
         <span>Người ${i + 1}: <strong>${rosterInfo.name}</strong></span>
       </div>
       <select class="char-select" data-slot="${i}">${optionsHtml}</select>
-      <div class="char-keys-hint">Di chuyển: <b>${rosterInfo.controls.move}</b><br/>Trụ/Bắn: <b>${rosterInfo.controls.action}</b></div>
+      <div class="char-keys-hint">${rosterInfo.memeTag}<br/>Di chuyển: <b>${rosterInfo.controls.move}</b> · Trụ/Bắn: <b>${rosterInfo.controls.action}</b></div>
     `;
     charSlotsContainer.appendChild(slot);
   }
@@ -132,7 +335,6 @@ function renderCharacterSlots() {
       const slotIdx = Number(e.target.dataset.slot);
       const chosenId = e.target.value;
       const prevId = selectedCharIds[slotIdx];
-      // Swap if already picked in another slot so each player gets a distinct character when possible
       const otherIdx = selectedCharIds.findIndex((id, idx) => idx !== slotIdx && id === chosenId);
       if (otherIdx !== -1 && otherIdx < selectedPlayerCount) {
         selectedCharIds[otherIdx] = prevId;
@@ -147,7 +349,12 @@ countButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     selectedPlayerCount = Number(btn.dataset.count);
     countButtons.forEach(b => b.classList.toggle('active', b === btn));
-    renderCharacterSlots();
+    if (playMode === 'online') {
+      renderOnlineLobby();
+    } else {
+      renderCharacterSlots();
+    }
+    updateStartButtonState();
   });
 });
 
@@ -159,6 +366,7 @@ selectRoom.addEventListener('change', () => {
     customRoomInput.classList.add('hidden');
     currentRoomCode = `PHÒNG #${selectRoom.value}`;
     hudRoomTag.textContent = currentRoomCode;
+    if (playMode === 'online') renderOnlineLobby();
   }
 });
 
@@ -166,9 +374,11 @@ customRoomInput.addEventListener('input', () => {
   const val = customRoomInput.value.trim().toUpperCase() || 'VIP99';
   currentRoomCode = `PHÒNG #${val}`;
   hudRoomTag.textContent = currentRoomCode;
+  if (playMode === 'online') renderOnlineLobby();
 });
 
 renderCharacterSlots();
+updateStartButtonState();
 
 // --- Game State ---
 let currentLevelIdx = 0;
@@ -178,8 +388,8 @@ let elapsedSeconds = 0;
 let slingshotCount = 0;
 let fallCount = 0;
 let maxTensionReached = 0;
-let homeownerNoise = 0; // 0..100 for Kẻ Phản Bội Ngầm / noise meter
-let stealthRevealTimer = 0; // Whistle reveals invisible rope
+let homeownerNoise = 0;
+let stealthRevealTimer = 0;
 let toastTimeout = null;
 
 // --- Input State ---
@@ -203,7 +413,7 @@ function showToast(msg) {
   clearTimeout(toastTimeout);
   toastTimeout = setTimeout(() => {
     toastEl.classList.add('hidden');
-  }, 2400);
+  }, 2500);
 }
 
 function triggerWhistle() {
@@ -212,11 +422,155 @@ function triggerWhistle() {
   showToast("🎵 Huýt sáo! Dây tàng hình & đường dẫn lộ diện trong 3.2 giây!");
 }
 
-// --- Character Factory (5 Distinct Toy Thieves with Expressive Eyes & Loot Sack) ---
+// --- Cute Meme Canvas Texture Generator (Cat, Dog, Panda, Cow, Duck) ---
+function createMemeFaceTexture(rosterItem) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+
+  // Cute pastel/meme face background
+  ctx.fillStyle = rosterItem.hex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Soft rosy meme cheeks
+  ctx.fillStyle = 'rgba(255, 107, 129, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(54, 154, 24, 15, 0, 0, Math.PI * 2);
+  ctx.ellipse(202, 154, 24, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (rosterItem.species === 'panda') {
+    // Iconic meme dark panda eye patches
+    ctx.fillStyle = '#1e242b';
+    ctx.beginPath();
+    ctx.ellipse(82, 114, 28, 34, -0.25, 0, Math.PI * 2);
+    ctx.ellipse(174, 114, 28, 34, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (rosterItem.species === 'cow') {
+    // Cute cow spots
+    ctx.fillStyle = '#2b2d42';
+    ctx.beginPath();
+    ctx.ellipse(42, 62, 34, 24, 0.3, 0, Math.PI * 2);
+    ctx.ellipse(216, 205, 36, 22, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Big cute expressive meme eyes
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(86, 114, 20, 0, Math.PI * 2);
+  ctx.arc(170, 114, 20, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#111111';
+  ctx.beginPath();
+  ctx.arc(89, 116, 11, 0, Math.PI * 2);
+  ctx.arc(167, 116, 11, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sparkle catchlights
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(84, 110, 4.5, 0, Math.PI * 2);
+  ctx.arc(162, 110, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Species snout / beak / mouth
+  if (rosterItem.species === 'cat') {
+    // Cute pink nose & :3 / grump meme mouth
+    ctx.fillStyle = '#ff6b81';
+    ctx.beginPath();
+    ctx.moveTo(128, 134);
+    ctx.lineTo(118, 146);
+    ctx.lineTo(138, 146);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#1f162b';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(114, 154, 14, 0.1, Math.PI * 0.85);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(142, 154, 14, Math.PI * 0.15, Math.PI * 0.9);
+    ctx.stroke();
+
+    // Whiskers
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(32, 132); ctx.lineTo(72, 138);
+    ctx.moveTo(32, 150); ctx.lineTo(72, 148);
+    ctx.moveTo(224, 132); ctx.lineTo(184, 138);
+    ctx.moveTo(224, 150); ctx.lineTo(184, 148);
+    ctx.stroke();
+  } else if (rosterItem.species === 'dog') {
+    // Shiba/Cheems cute snout & happy blep tongue
+    ctx.fillStyle = '#fff8eb';
+    ctx.beginPath();
+    ctx.ellipse(128, 148, 34, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#22223b';
+    ctx.beginPath();
+    ctx.ellipse(128, 138, 11, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cute pink blep tongue
+    ctx.fillStyle = '#ff758f';
+    ctx.beginPath();
+    ctx.ellipse(134, 166, 9, 13, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (rosterItem.species === 'cow') {
+    // Big cute pink cow muzzle
+    ctx.fillStyle = '#ffccd5';
+    ctx.beginPath();
+    ctx.ellipse(128, 154, 46, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#800f2f';
+    ctx.beginPath();
+    ctx.ellipse(110, 152, 7, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(146, 152, 7, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (rosterItem.species === 'duck') {
+    // Cute orange duck bill quacking
+    ctx.fillStyle = '#ff922b';
+    ctx.beginPath();
+    ctx.ellipse(128, 148, 36, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#d9480f';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(98, 148);
+    ctx.quadraticCurveTo(128, 158, 158, 148);
+    ctx.stroke();
+  } else {
+    // Panda mouth
+    ctx.fillStyle = '#1e242b';
+    ctx.beginPath();
+    ctx.ellipse(128, 142, 9, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1e242b';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(116, 154, 12, 0.1, Math.PI * 0.85);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(140, 154, 12, Math.PI * 0.15, Math.PI * 0.9);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// --- Meme Character Factory (Cat, Dog, Panda, Cow, Duck Cute 3D + Meme Face) ---
 function createThief(rosterItem, isHumanControlled, isTraitor = false) {
   const group = new THREE.Group();
 
-  const bodyGeo = new THREE.CapsuleGeometry(0.45, 0.45, 12, 20);
+  const bodyGeo = new THREE.CapsuleGeometry(0.46, 0.44, 12, 20);
   const bodyMat = new THREE.MeshStandardMaterial({
     color: rosterItem.color,
     roughness: 0.35,
@@ -227,40 +581,83 @@ function createThief(rosterItem, isHumanControlled, isTraitor = false) {
   bodyMesh.receiveShadow = true;
   group.add(bodyMesh);
 
-  // Thief Bandana
-  const bandGeo = new THREE.CylinderGeometry(0.47, 0.47, 0.22, 20);
+  // Cute Meme Face Plate on front of head
+  const faceTex = createMemeFaceTexture(rosterItem);
+  const faceGeo = new THREE.CircleGeometry(0.38, 24);
+  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex });
+  const faceMesh = new THREE.Mesh(faceGeo, faceMat);
+  faceMesh.position.set(0, 0.24, 0.465);
+  group.add(faceMesh);
+
+  // Thief Bandana / Collar
+  const bandGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.18, 20);
   const bandMat = new THREE.MeshStandardMaterial({ color: 0x1f162b, roughness: 0.6 });
   const band = new THREE.Mesh(bandGeo, bandMat);
-  band.position.y = 0.22;
+  band.position.y = 0.02;
   group.add(band);
 
-  // Ears
-  const earGeo = new THREE.ConeGeometry(0.16, 0.32, 12);
+  // Species-specific Ears / Horns / Crest
   const earMat = new THREE.MeshStandardMaterial({ color: rosterItem.earColor, roughness: 0.4 });
-  const earL = new THREE.Mesh(earGeo, earMat);
-  earL.position.set(-0.24, 0.62, 0);
-  earL.rotation.z = 0.25;
-  const earR = new THREE.Mesh(earGeo, earMat);
-  earR.position.set(0.24, 0.62, 0);
-  earR.rotation.z = -0.25;
+  let earL, earR;
+  if (rosterItem.species === 'dog') {
+    // Floppy cute dog ears
+    const floppyGeo = new THREE.BoxGeometry(0.18, 0.42, 0.16);
+    earL = new THREE.Mesh(floppyGeo, earMat);
+    earL.position.set(-0.46, 0.18, 0.05);
+    earL.rotation.z = 0.35;
+    earR = new THREE.Mesh(floppyGeo, earMat);
+    earR.position.set(0.46, 0.18, 0.05);
+    earR.rotation.z = -0.35;
+  } else if (rosterItem.species === 'cow') {
+    // Cute little horns + pink ears
+    const hornGeo = new THREE.ConeGeometry(0.09, 0.24, 10);
+    const hornMat = new THREE.MeshStandardMaterial({ color: 0xffe8cc, roughness: 0.3 });
+    const hornL = new THREE.Mesh(hornGeo, hornMat);
+    hornL.position.set(-0.14, 0.72, 0.08);
+    hornL.rotation.z = 0.22;
+    const hornR = new THREE.Mesh(hornGeo, hornMat);
+    hornR.position.set(0.14, 0.72, 0.08);
+    hornR.rotation.z = -0.22;
+    group.add(hornL, hornR);
+
+    const cowEarGeo = new THREE.BoxGeometry(0.24, 0.14, 0.12);
+    earL = new THREE.Mesh(cowEarGeo, earMat);
+    earL.position.set(-0.45, 0.42, 0.05);
+    earL.rotation.z = 0.2;
+    earR = new THREE.Mesh(cowEarGeo, earMat);
+    earR.position.set(0.45, 0.42, 0.05);
+    earR.rotation.z = -0.2;
+  } else if (rosterItem.species === 'duck') {
+    // Cute little tuft crest on duck head
+    const tuftGeo = new THREE.ConeGeometry(0.14, 0.26, 10);
+    earL = new THREE.Mesh(tuftGeo, earMat);
+    earL.position.set(-0.06, 0.72, 0);
+    earL.rotation.z = 0.18;
+    earR = new THREE.Mesh(tuftGeo, earMat);
+    earR.position.set(0.08, 0.72, 0);
+    earR.rotation.z = -0.18;
+  } else {
+    // Cat or Panda ears
+    const earGeo = new THREE.ConeGeometry(0.17, 0.34, 12);
+    earL = new THREE.Mesh(earGeo, earMat);
+    earL.position.set(-0.24, 0.64, 0);
+    earL.rotation.z = 0.25;
+    earR = new THREE.Mesh(earGeo, earMat);
+    earR.position.set(0.24, 0.64, 0);
+    earR.rotation.z = -0.25;
+  }
+  earL.castShadow = true;
+  earR.castShadow = true;
   group.add(earL, earR);
 
-  // Expressive Eyes (bulge & widen when rope stretches to max!)
-  const eyeGeo = new THREE.SphereGeometry(0.11, 12, 12);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const pupilGeo = new THREE.SphereGeometry(0.055, 10, 10);
-  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-
+  // Expressive Eyes (kept for tension reaction)
+  const eyeGeo = new THREE.SphereGeometry(0.08, 10, 10);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.01 });
   const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeL.position.set(-0.16, 0.24, 0.41);
-  const pupilL = new THREE.Mesh(pupilGeo, pupilMat);
-  pupilL.position.set(-0.16, 0.24, 0.5);
-
+  eyeL.position.set(-0.14, 0.26, 0.47);
   const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeR.position.set(0.16, 0.24, 0.41);
-  const pupilR = new THREE.Mesh(pupilGeo, pupilMat);
-  pupilR.position.set(0.16, 0.24, 0.5);
-  group.add(eyeL, pupilL, eyeR, pupilR);
+  eyeR.position.set(0.14, 0.26, 0.47);
+  group.add(eyeL, eyeR);
 
   // Anchor Ring Indicator
   const ringGeo = new THREE.RingGeometry(0.55, 0.78, 28);
@@ -275,7 +672,7 @@ function createThief(rosterItem, isHumanControlled, isTraitor = false) {
   anchorRing.position.y = -0.62;
   group.add(anchorRing);
 
-  // Loot Sack on back (grows noticeably as heavy treasure is collected)
+  // Loot Sack on back
   const sackGeo = new THREE.SphereGeometry(0.32, 14, 14);
   const sackMat = new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.7 });
   const sack = new THREE.Mesh(sackGeo, sackMat);
@@ -288,6 +685,7 @@ function createThief(rosterItem, isHumanControlled, isTraitor = false) {
   return {
     id: rosterItem.id,
     name: rosterItem.name,
+    emoji: rosterItem.emoji,
     hex: rosterItem.hex,
     controls: rosterItem.controls,
     isHumanControlled,
@@ -316,7 +714,15 @@ function createThief(rosterItem, isHumanControlled, isTraitor = false) {
 }
 
 let activeThieves = [];
-let ropeSegmentsVisuals = []; // Array of line objects connecting consecutive thieves in the squad
+let ropeSegmentsVisuals = [];
+
+function getConfiguredCharsForActiveRun() {
+  if (playMode === 'online') {
+    syncOnlineSlots();
+    return onlineSlots.map(s => s.charId);
+  }
+  return selectedCharIds.slice(0, selectedPlayerCount);
+}
 
 function rebuildRosterAndControls() {
   for (const t of activeThieves) {
@@ -330,24 +736,24 @@ function rebuildRosterAndControls() {
   }
   ropeSegmentsVisuals = [];
 
+  const chosenIds = getConfiguredCharsForActiveRun();
+
   traitorCharId = null;
-  if (traitorEnabled && selectedPlayerCount >= 2) {
-    const pickIdx = Math.floor(Math.random() * selectedPlayerCount);
-    traitorCharId = selectedCharIds[pickIdx];
+  if (traitorEnabled && chosenIds.length >= 2) {
+    const pickIdx = Math.floor(Math.random() * chosenIds.length);
+    traitorCharId = chosenIds[pickIdx];
   }
 
-  // Always create at least 2 thieves so the TangledThieves chain exists even in 1-player mode
-  const totalSquadSize = Math.max(2, selectedPlayerCount);
+  const totalSquadSize = Math.max(2, chosenIds.length);
   for (let i = 0; i < totalSquadSize; i++) {
-    const charId = selectedCharIds[i] || CHARACTER_ROSTER[i % CHARACTER_ROSTER.length].id;
+    const charId = chosenIds[i] || CHARACTER_ROSTER[i % CHARACTER_ROSTER.length].id;
     const info = CHARACTER_ROSTER.find(c => c.id === charId) || CHARACTER_ROSTER[i % CHARACTER_ROSTER.length];
-    const isHuman = i < selectedPlayerCount;
+    const isHuman = i < chosenIds.length;
     const isTraitor = traitorEnabled && (info.id === traitorCharId);
     const thief = createThief(info, isHuman, isTraitor);
     activeThieves.push(thief);
   }
 
-  // Create rope segments between consecutive thieves in the chain
   const ROPE_SEGMENTS = 22;
   const beadGeo = new THREE.SphereGeometry(0.1, 10, 10);
   for (let s = 0; s < activeThieves.length - 1; s++) {
@@ -370,20 +776,32 @@ function rebuildRosterAndControls() {
     ropeSegmentsVisuals.push({ line, mat, beadGroup, beads, segments: ROPE_SEGMENTS });
   }
 
-  // Render bottom controls pills
   controlsBar.innerHTML = '';
-  activeThieves.forEach((t) => {
+  activeThieves.forEach((t, idx) => {
     const pill = document.createElement('div');
     pill.className = 'control-pill';
-    const badge = t.isTraitor
-      ? `<span class="traitor-tag">🕵️ PHẢN BỘI</span>`
-      : (!t.isHumanControlled ? `<span class="ai-tag">AI HỖ TRỢ</span>` : '');
+    let badge = '';
+    if (t.isTraitor) {
+      badge = `<span class="traitor-tag">🕵️ PHẢN BỘI</span>`;
+    } else if (playMode === 'online' && idx < selectedPlayerCount) {
+      badge = `<span class="online-tag">🌐 ONLINE</span>`;
+    } else if (!t.isHumanControlled) {
+      badge = `<span class="ai-tag">AI HỖ TRỢ</span>`;
+    }
     pill.innerHTML = `
       <span class="dot" style="background:${t.hex};box-shadow:0 0 8px ${t.hex}"></span>
-      <strong>${t.name}:</strong> <kbd>${t.controls.move}</kbd> · <kbd>${t.controls.action}</kbd> ${badge}
+      <strong>${t.emoji} ${t.name}:</strong> <kbd>${t.controls.move}</kbd> · <kbd>${t.controls.action}</kbd> ${badge}
     `;
     controlsBar.appendChild(pill);
   });
+
+  if (playMode === 'online') {
+    hudModeIcon.textContent = '🌐';
+    hudModeLabel.textContent = 'Online';
+  } else {
+    hudModeIcon.textContent = '🎮';
+    hudModeLabel.textContent = 'Tự Chơi';
+  }
 }
 
 // --- Level Objects Container ---
@@ -394,12 +812,19 @@ let activePlatforms = [];
 let activeMovingPlatforms = [];
 let activeSeesaws = [];
 let activeBouncers = [];
+let activeObstacles = [];
 let activeTreasures = [];
 let exitPortal = null;
 let powerSwitchObj = null;
 let powerSwitchActivated = false;
 let totalTreasuresInLevel = 0;
 let collectedTreasures = 0;
+
+function getScaleMultiplier() {
+  if (arenaScaleMode === 'compact') return 0.85;
+  if (arenaScaleMode === 'wide') return 1.24;
+  return 1.0;
+}
 
 function clearLevelScene() {
   scene.remove(levelGroup);
@@ -409,31 +834,30 @@ function clearLevelScene() {
   activeMovingPlatforms = [];
   activeSeesaws = [];
   activeBouncers = [];
+  activeObstacles = [];
   activeTreasures = [];
   exitPortal = null;
   powerSwitchObj = null;
   powerSwitchActivated = false;
 }
 
-// --- 50x Diorama Props (Books with pages/spine, Ruler with ticks, Curved Spoon, Desk & Shelves) ---
-function createProp(type, pos, args = []) {
+// --- Vivid Diorama Props + Cute Garden / Sky Scenery ---
+function createProp(type, pos, args = [], scaleMult = 1.0) {
   const g = new THREE.Group();
-  g.position.set(...pos);
+  g.position.set(pos[0] * scaleMult, pos[1], pos[2] * scaleMult);
 
   if (type === 'book_stack') {
     const [w, h, d] = args.length ? args : [5.0, 0.9, 5.0];
-    // Cream pages block inside hardcover
     const pages = new THREE.Mesh(
       new THREE.BoxGeometry(w * 0.92, h * 0.72, d * 0.88),
-      new THREE.MeshStandardMaterial({ color: 0xf7f1e3, roughness: 0.85 })
+      new THREE.MeshStandardMaterial({ color: 0xfbf7ef, roughness: 0.8 })
     );
     pages.position.y = 0.02;
     g.add(pages);
 
-    // Spine strip along back edge
     const spine = new THREE.Mesh(
       new THREE.BoxGeometry(w * 0.96, h * 0.85, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0x5c3728, roughness: 0.6 })
+      new THREE.MeshStandardMaterial({ color: 0x6f1d1b, roughness: 0.55 })
     );
     spine.position.set(0, 0, -d * 0.44);
     g.add(spine);
@@ -454,7 +878,7 @@ function createProp(type, pos, args = []) {
   } else if (type === 'spoon') {
     const bowl = new THREE.Mesh(
       new THREE.SphereGeometry(0.42, 16, 12),
-      new THREE.MeshStandardMaterial({ color: 0xd8dee9, metalness: 0.75, roughness: 0.22 })
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.78, roughness: 0.2 })
     );
     bowl.scale.set(1.2, 0.25, 0.85);
     bowl.position.set(0.35, 0.12, 0);
@@ -463,7 +887,7 @@ function createProp(type, pos, args = []) {
 
     const handle = new THREE.Mesh(
       new THREE.CylinderGeometry(0.07, 0.09, 1.35, 12),
-      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.25 })
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.78, roughness: 0.22 })
     );
     handle.rotation.z = Math.PI / 2 - 0.12;
     handle.position.set(-0.55, 0.22, 0);
@@ -478,7 +902,7 @@ function createProp(type, pos, args = []) {
     cup.castShadow = true;
     const tea = new THREE.Mesh(
       new THREE.CylinderGeometry(0.62, 0.62, 0.05, 20),
-      new THREE.MeshStandardMaterial({ color: 0xc97b36, roughness: 0.1 })
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.1 })
     );
     tea.position.y = 0.78;
     g.add(cup, tea);
@@ -490,22 +914,22 @@ function createProp(type, pos, args = []) {
     wax.position.y = 0.55;
     wax.castShadow = true;
     const flame = new THREE.Mesh(
-      new THREE.SphereGeometry(0.14, 10, 10),
+      new THREE.SphereGeometry(0.15, 10, 10),
       new THREE.MeshBasicMaterial({ color: 0xff9f1c })
     );
-    flame.scale.set(0.8, 1.4, 0.8);
-    flame.position.y = 1.25;
+    flame.scale.set(0.85, 1.45, 0.85);
+    flame.position.y = 1.26;
     g.add(wax, flame);
   } else if (type === 'potion') {
     const flask = new THREE.Mesh(
       new THREE.SphereGeometry(0.55, 16, 16),
-      new THREE.MeshStandardMaterial({ color: 0x7209b7, roughness: 0.15, transparent: true, opacity: 0.85 })
+      new THREE.MeshStandardMaterial({ color: 0x9b5de5, roughness: 0.15, transparent: true, opacity: 0.88 })
     );
     flask.position.y = 0.55;
     flask.castShadow = true;
     const neck = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.22, 0.45, 12),
-      new THREE.MeshStandardMaterial({ color: 0xdee2e6, roughness: 0.2 })
+      new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.2 })
     );
     neck.position.y = 1.15;
     g.add(flask, neck);
@@ -521,25 +945,51 @@ function createProp(type, pos, args = []) {
     const h2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.05), holeMat);
     h2.position.set(0.2, 0, 0.18);
     g.add(box, h1, h2);
-  } else if (type === 'desk_environment') {
-    // Giant surrounding wooden tabletop & background bookshelf props (50x scale diorama)
+  } else if (type === 'garden_diorama') {
+    // Richer vivid tabletop + pastel trees, flowers & floating clouds
     const tableTop = new THREE.Mesh(
-      new THREE.BoxGeometry(68, 2.2, 46),
-      new THREE.MeshStandardMaterial({ color: 0x3a241b, roughness: 0.78 })
+      new THREE.BoxGeometry(84, 2.4, 58),
+      new THREE.MeshStandardMaterial({ color: 0x2c4c3b, roughness: 0.72 })
     );
     tableTop.position.set(0, -1.6, 0);
     tableTop.receiveShadow = true;
     g.add(tableTop);
 
-    const pencil = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 0.32, 16, 12),
-      new THREE.MeshStandardMaterial({ color: 0xffb703, roughness: 0.4 })
-    );
-    pencil.rotation.z = Math.PI / 2;
-    pencil.rotation.y = 0.25;
-    pencil.position.set(2, 0.0, -13);
-    pencil.castShadow = true;
-    g.add(pencil);
+    // Decorative toy trees & flowers around edges
+    const treePositions = [
+      [-16, -0.4, -11], [16, -0.4, -11], [-17, -0.4, 10], [17, -0.4, 10], [0, -0.4, -14]
+    ];
+    const canopyColors = [0x06d6a0, 0xff758f, 0xffd166, 0x4cc9f0, 0x9ef01a];
+    treePositions.forEach(([tx, ty, tz], i) => {
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.38, 1.8, 10),
+        new THREE.MeshStandardMaterial({ color: 0x7f4f24, roughness: 0.7 })
+      );
+      trunk.position.set(tx, ty + 0.9, tz);
+      trunk.castShadow = true;
+
+      const crown = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(1.35, 0),
+        new THREE.MeshStandardMaterial({ color: canopyColors[i % canopyColors.length], roughness: 0.45 })
+      );
+      crown.position.set(tx, ty + 2.3, tz);
+      crown.castShadow = true;
+      g.add(trunk, crown);
+    });
+
+    // Cute floating clouds
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.85 });
+    for (let c = 0; c < 4; c++) {
+      const cg = new THREE.Group();
+      const p1 = new THREE.Mesh(new THREE.SphereGeometry(1.1, 12, 12), cloudMat);
+      const p2 = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 12), cloudMat);
+      p2.position.set(0.9, -0.1, 0);
+      const p3 = new THREE.Mesh(new THREE.SphereGeometry(0.8, 12, 12), cloudMat);
+      p3.position.set(-0.9, -0.15, 0);
+      cg.add(p1, p2, p3);
+      cg.position.set(-14 + c * 9, 8.5 + (c % 2) * 1.4, -15);
+      g.add(cg);
+    }
   }
 
   levelGroup.add(g);
@@ -548,28 +998,32 @@ function createProp(type, pos, args = []) {
 function loadLevel(idx) {
   clearLevelScene();
   const lvl = LEVELS[idx];
+  const scaleMult = getScaleMultiplier();
+
   scene.background = new THREE.Color(lvl.themeBg);
-  scene.fog = new THREE.FogExp2(lvl.fogColor, 0.015);
+  scene.fog = new THREE.FogExp2(lvl.fogColor, arenaScaleMode === 'wide' ? 0.011 : 0.015);
   hemiLight.color.setHex(lvl.ambientTint);
 
   hudRopeType.textContent = lvl.ropeLabel;
   hudRopeIcon.textContent = lvl.ropeIcon;
 
-  // Static Platforms
+  // Static Platforms (scaled flexibly by arenaScaleMode)
   lvl.platforms.forEach((p) => {
-    const geo = new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]);
+    const sx = p.size[0] * (0.85 + 0.15 * scaleMult);
+    const sz = p.size[2] * (0.85 + 0.15 * scaleMult);
+    const geo = new THREE.BoxGeometry(sx, p.size[1], sz);
     const mat = new THREE.MeshStandardMaterial({
       color: p.color,
-      roughness: 0.55,
-      metalness: 0.05
+      roughness: 0.5,
+      metalness: 0.06
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(...p.pos);
+    mesh.position.set(p.pos[0] * scaleMult, p.pos[1], p.pos[2] * scaleMult);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
 
-    const trimGeo = new THREE.BoxGeometry(p.size[0] + 0.08, 0.12, p.size[2] + 0.08);
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, transparent: true, opacity: 0.16 });
+    const trimGeo = new THREE.BoxGeometry(sx + 0.08, 0.12, sz + 0.08);
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, transparent: true, opacity: 0.18 });
     const trim = new THREE.Mesh(trimGeo, trimMat);
     trim.position.y = p.size[1] / 2;
     mesh.add(trim);
@@ -578,14 +1032,58 @@ function loadLevel(idx) {
     activePlatforms.push({
       mesh,
       pos: mesh.position,
-      halfSize: new THREE.Vector3(p.size[0] / 2, p.size[1] / 2, p.size[2] / 2),
+      halfSize: new THREE.Vector3(sx / 2, p.size[1] / 2, sz / 2),
       vel: new THREE.Vector3()
+    });
+  });
+
+  // Obstacles (Patrolling Hazard Blocks, Spike Cushions, Rolling Pins)
+  (lvl.obstacles || []).forEach((obs, idx) => {
+    const og = new THREE.Group();
+    const basePos = new THREE.Vector3(obs.pos[0] * scaleMult, obs.pos[1], obs.pos[2] * scaleMult);
+    og.position.copy(basePos);
+
+    if (obs.type === 'rolling_pin') {
+      const roller = new THREE.Mesh(
+        new THREE.CylinderGeometry(obs.size[1] * 0.45, obs.size[1] * 0.45, obs.size[0] * 1.1, 16),
+        new THREE.MeshStandardMaterial({ color: obs.color, roughness: 0.3, metalness: 0.2 })
+      );
+      roller.rotation.x = Math.PI / 2;
+      roller.castShadow = true;
+      og.add(roller);
+    } else {
+      const block = new THREE.Mesh(
+        new THREE.BoxGeometry(obs.size[0], obs.size[1], obs.size[2]),
+        new THREE.MeshStandardMaterial({ color: obs.color, emissive: obs.color, emissiveIntensity: 0.2, roughness: 0.35 })
+      );
+      block.castShadow = true;
+      og.add(block);
+
+      const spikeMat = new THREE.MeshStandardMaterial({ color: 0xfff3b0, roughness: 0.25 });
+      for (let s = -1; s <= 1; s++) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.36, 8), spikeMat);
+        cone.position.set(s * 0.35, obs.size[1] * 0.5 + 0.16, 0);
+        og.add(cone);
+      }
+    }
+
+    levelGroup.add(og);
+    activeObstacles.push({
+      mesh: og,
+      basePos,
+      pos: og.position,
+      halfSize: new THREE.Vector3(obs.size[0] * 0.5, obs.size[1] * 0.5, obs.size[2] * 0.5),
+      patrolAxis: obs.patrolAxis || 'z',
+      patrolRange: (obs.patrolRange || 1.5) * scaleMult,
+      patrolSpeed: obs.patrolSpeed || 2.0,
+      phase: idx * 1.3,
+      hitCooldown: 0
     });
   });
 
   // Physics Seesaws / Ruler Levers
   (lvl.seesaws || []).forEach((s) => {
-    const pivotPos = new THREE.Vector3(...s.pos);
+    const pivotPos = new THREE.Vector3(s.pos[0] * scaleMult, s.pos[1], s.pos[2] * scaleMult);
     const fulcrum = new THREE.Mesh(
       new THREE.CylinderGeometry(0.26, 0.45, 0.85, 16),
       new THREE.MeshStandardMaterial({ color: 0x6c757d, metalness: 0.5, roughness: 0.35 })
@@ -624,18 +1122,19 @@ function loadLevel(idx) {
     const geo = new THREE.BoxGeometry(mp.size[0], mp.size[1], mp.size[2]);
     const mat = new THREE.MeshStandardMaterial({ color: mp.color, roughness: 0.35 });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(...mp.pos);
+    const basePos = new THREE.Vector3(mp.pos[0] * scaleMult, mp.pos[1], mp.pos[2] * scaleMult);
+    mesh.position.copy(basePos);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     levelGroup.add(mesh);
 
     const item = {
       mesh,
-      basePos: new THREE.Vector3(...mp.pos),
+      basePos,
       pos: mesh.position,
       halfSize: new THREE.Vector3(mp.size[0] / 2, mp.size[1] / 2, mp.size[2] / 2),
       axis: mp.axis,
-      range: mp.range,
+      range: mp.range * scaleMult,
       speed: mp.speed,
       vel: new THREE.Vector3()
     };
@@ -646,7 +1145,7 @@ function loadLevel(idx) {
   // Bouncers
   (lvl.bouncers || []).forEach((b) => {
     const g = new THREE.Group();
-    g.position.set(...b.pos);
+    g.position.set(b.pos[0] * scaleMult, b.pos[1], b.pos[2] * scaleMult);
     const pad = new THREE.Mesh(
       new THREE.CylinderGeometry(b.radius, b.radius * 1.1, 0.35, 24),
       new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.3 })
@@ -670,7 +1169,7 @@ function loadLevel(idx) {
   // Optional Electric Power Switch for Level 3
   if (lvl.requiresPowerSwitch && lvl.powerSwitchPos) {
     const swGroup = new THREE.Group();
-    swGroup.position.set(...lvl.powerSwitchPos);
+    swGroup.position.set(lvl.powerSwitchPos[0] * scaleMult, lvl.powerSwitchPos[1], lvl.powerSwitchPos[2] * scaleMult);
     const orb = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.42, 0),
       new THREE.MeshStandardMaterial({
@@ -691,7 +1190,10 @@ function loadLevel(idx) {
   collectedTreasures = 0;
   lvl.treasures.forEach((t, i) => {
     const g = new THREE.Group();
-    g.position.set(...t.pos);
+    const tx = t.pos[0] * scaleMult;
+    const ty = t.pos[1];
+    const tz = t.pos[2] * scaleMult;
+    g.position.set(tx, ty, tz);
 
     const gem = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.46, 0),
@@ -719,7 +1221,7 @@ function loadLevel(idx) {
       ...t,
       mesh: g,
       gem,
-      baseY: t.pos[1],
+      baseY: ty,
       phase: i * 1.4,
       collected: false
     });
@@ -727,7 +1229,7 @@ function loadLevel(idx) {
 
   // Exit Portal
   const exitGroup = new THREE.Group();
-  exitGroup.position.set(...lvl.exit);
+  exitGroup.position.set(lvl.exit[0] * scaleMult, lvl.exit[1], lvl.exit[2] * scaleMult);
   const arch = new THREE.Mesh(
     new THREE.TorusGeometry(1.15, 0.16, 16, 36),
     new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xff9f1c, emissiveIntensity: 0.4 })
@@ -738,7 +1240,7 @@ function loadLevel(idx) {
     new THREE.MeshBasicMaterial({
       color: lvl.requiresPowerSwitch ? 0xff5e7e : 0x06d6a0,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.45,
       side: THREE.DoubleSide
     })
   );
@@ -748,7 +1250,7 @@ function loadLevel(idx) {
   exitPortal = { mesh: exitGroup, swirl, pos: exitGroup.position };
 
   // Props
-  (lvl.props || []).forEach((pr) => createProp(pr.type, pr.pos, pr.args));
+  (lvl.props || []).forEach((pr) => createProp(pr.type, pr.pos, pr.args, scaleMult));
 
   // Reset Characters & Stats
   resetCharacters();
@@ -763,7 +1265,11 @@ function loadLevel(idx) {
 
 function resetCharacters() {
   const lvl = LEVELS[currentLevelIdx];
-  const [cx, cy, cz] = lvl.spawnCenter;
+  const scaleMult = getScaleMultiplier();
+  const cx = lvl.spawnCenter[0] * scaleMult;
+  const cy = lvl.spawnCenter[1];
+  const cz = lvl.spawnCenter[2] * scaleMult;
+
   activeThieves.forEach((ch, idx) => {
     const spreadZ = (idx - (activeThieves.length - 1) / 2) * 0.72;
     const spreadX = (idx % 2 === 0 ? -0.25 : 0.25);
@@ -780,7 +1286,7 @@ function respawnSquadFromFall() {
   fallCount++;
   addHomeownerNoise(22);
   sfx.fall();
-  showToast("😱 Úi dời! Cả băng đạo chích kéo nhau rơi vực rồi!");
+  showToast("😱 Úi dời! Cả băng meme kéo nhau rơi vực rồi!");
   resetCharacters();
 }
 
@@ -803,12 +1309,12 @@ function updateHUD() {
   hudRoomTag.textContent = currentRoomCode;
 }
 
-// --- Physics Constants (Heavy Loot "Nặng Như Tạ" + Multi-Anchor Slingshot) ---
+// --- Physics Constants ---
 const GRAVITY = -26.5;
-const BASE_MOVE_SPEED = 7.5;
-const JUMP_FORCE = 10.8;
+const BASE_MOVE_SPEED = 7.6;
+const JUMP_FORCE = 10.9;
 const REST_ROPE_LENGTH = 3.1;
-const MAX_ROPE_LENGTH = 9.0;
+const MAX_ROPE_LENGTH = 9.2;
 const SPRING_K = 24.0;
 
 function getInputForThief(ch, dt) {
@@ -816,11 +1322,10 @@ function getInputForThief(ch, dt) {
     const k = ch.controls.keys;
     const moveX = (keys[k.right] ? 1 : 0) - (keys[k.left] ? 1 : 0);
     const moveZ = (keys[k.down] ? 1 : 0) - (keys[k.up] ? 1 : 0);
-    const action = !!keys[k.action] || (ch.id === 'momo' && !!(keys['ShiftLeft'] || keys['Enter']));
+    const action = !!keys[k.action] || (ch.id === 'dog_meme' && !!(keys['ShiftLeft'] || keys['Enter']));
     return { x: moveX, z: moveZ, action };
   }
 
-  // Smart AI helper when fewer than 2 human players are active
   if (!aiAssistEnabled) {
     return { x: 0, z: 0, action: false };
   }
@@ -882,18 +1387,15 @@ function updateCharacter(ch, input, dt) {
   const lvl = LEVELS[currentLevelIdx];
   const isRubber = lvl.ropeType === 'rubber_bounce';
 
-  // Heavy "Nặng Như Tạ" weight penalty: slow movement & very low jump when carrying loot
   const weightFactor = 1 / (1 + ch.lootWeight * 1.35);
   const moveSpeed = BASE_MOVE_SPEED * weightFactor;
   const jumpForce = JUMP_FORCE * Math.max(0.32, 1 - ch.lootWeight * 0.42);
 
-  // Bulge body & swell loot sack noticeably
   const targetScale = 1 + ch.lootWeight * 0.42;
   ch.bodyMesh.scale.lerp(new THREE.Vector3(targetScale, targetScale * 0.94, targetScale), 0.14);
   const sackScale = ch.lootCount > 0 ? 0.85 + ch.lootCount * 0.55 : 0.01;
   ch.sack.scale.lerp(new THREE.Vector3(sackScale, sackScale, sackScale), 0.16);
 
-  // Traitor mechanic: secretly drops noise / nudges rope occasionally
   if (ch.isTraitor) {
     ch.traitorCooldown -= dt;
     if (ch.traitorCooldown <= 0) {
@@ -901,7 +1403,7 @@ function updateCharacter(ch, input, dt) {
       addHomeownerNoise(16);
       ch.vel.x += (Math.random() - 0.5) * 9.0;
       ch.vel.z += (Math.random() - 0.5) * 9.0;
-      showToast(`🕵️ ${ch.name} (Kẻ Phản Bội) vừa làm gây tiếng động!`);
+      showToast(`🕵️ ${ch.emoji} ${ch.name} (Kẻ Phản Bội) vừa làm gây tiếng động!`);
     }
   }
 
@@ -920,7 +1422,6 @@ function updateCharacter(ch, input, dt) {
     }
   } else {
     if (ch.wasAnchored) {
-      // Launch partners stretched to this anchor (supports 2 anchors launching a 3rd player high!)
       let launchedCount = 0;
       for (const partner of activeThieves) {
         if (partner === ch || partner.anchored) continue;
@@ -939,7 +1440,7 @@ function updateCharacter(ch, input, dt) {
       if (launchedCount > 0) {
         slingshotCount += launchedCount;
         sfx.slingshot();
-        showToast(`🚀 ${ch.name} bắn ná phóng đồng đội bay vọt lên không!`);
+        showToast(`🚀 ${ch.emoji} ${ch.name} bắn ná phóng đồng đội bay vọt lên không!`);
       }
     }
     ch.anchored = false;
@@ -1000,7 +1501,32 @@ function updateCharacter(ch, input, dt) {
     }
   }
 
-  // Seesaw / Ruler Lever Collisions
+  // Obstacles bump & knockback
+  for (const obs of activeObstacles) {
+    const dx = ch.pos.x - obs.pos.x;
+    const dy = ch.pos.y - obs.pos.y;
+    const dz = ch.pos.z - obs.pos.z;
+    if (
+      Math.abs(dx) < obs.halfSize.x + ch.radius * 0.7 &&
+      Math.abs(dy) < obs.halfSize.y + ch.halfHeight * 0.7 &&
+      Math.abs(dz) < obs.halfSize.z + ch.radius * 0.7
+    ) {
+      const pushDir = new THREE.Vector3(dx, 0.45, dz);
+      if (pushDir.lengthSq() < 0.001) pushDir.set(-0.6, 0.7, 0.4);
+      pushDir.normalize();
+      ch.vel.x = pushDir.x * 9.5;
+      ch.vel.y = Math.max(ch.vel.y, 7.2);
+      ch.vel.z = pushDir.z * 9.5;
+      ch.grounded = false;
+      ch.anchored = false;
+      obs.mesh.scale.set(1.22, 0.8, 1.22);
+      addHomeownerNoise(8);
+      sfx.bounce();
+      showToast(`💥 ${ch.emoji} ${ch.name} đụng chướng ngại vật bật văng ra!`);
+    }
+  }
+
+  // Seesaw Collisions
   for (const s of activeSeesaws) {
     const relX = ch.pos.x - s.pivotPos.x;
     const relZ = ch.pos.z - s.pivotPos.z;
@@ -1029,7 +1555,6 @@ function updateCharacter(ch, input, dt) {
     }
   }
 
-  // Expressive Eye Bulge when rope is stretched near max
   const eyeBulge = ch._eyeBulge || 1.0;
   ch.eyeL.scale.set(eyeBulge, eyeBulge * 1.15, eyeBulge);
   ch.eyeR.scale.set(eyeBulge, eyeBulge * 1.15, eyeBulge);
@@ -1061,14 +1586,12 @@ function solveElasticRope(dt) {
     if (tensionPct > peakTension) peakTension = tensionPct;
     if (tensionPct > maxTensionReached) maxTensionReached = tensionPct;
 
-    // When stretched over 78%, eyes bulge and character lets out an "éo" squeak!
     if (tensionPct > 0.78) {
       a._eyeBulge = 1.45;
       b._eyeBulge = 1.45;
       sfx.eoSqueak(1.0 + tensionPct * 0.35);
     }
 
-    // Rope visibility & color by ropeType
     let ropeOpacity = 1.0;
     if (isElectricStealth) {
       ropeOpacity = stealthRevealTimer > 0 ? 1.0 : (tensionPct > 0.65 ? 0.85 : 0.14);
@@ -1087,7 +1610,6 @@ function solveElasticRope(dt) {
       const springMult = isRubber ? 1.45 : 1.0;
       const force = stretch * SPRING_K * springMult;
 
-      // Heavy loot increases mass so light teammates must pull/sling heavy loot carriers
       const aMass = (1 + a.lootWeight * 2.0) * (a.anchored ? 9.0 : 1.0);
       const bMass = (1 + b.lootWeight * 2.0) * (b.anchored ? 9.0 : 1.0);
       const totalMass = aMass + bMass;
@@ -1142,7 +1664,7 @@ let replaySampleTimer = 0;
 let lastReplayBlobUrl = null;
 
 function captureReplayFrame(now) {
-  if (now - replaySampleTimer < 140) return; // ~7 fps buffer for 5s (~35 frames)
+  if (now - replaySampleTimer < 140) return;
   replaySampleTimer = now;
   const snapCanvas = document.createElement('canvas');
   snapCanvas.width = 480;
@@ -1169,7 +1691,6 @@ async function generateSlowMoHighlightClip() {
     return;
   }
 
-  // Play slow-mo preview on canvas & try recording WebM if MediaRecorder is available
   replayStatus.textContent = 'Đang kết xuất clip quay chậm...';
   const recCanvas = document.createElement('canvas');
   recCanvas.width = 640;
@@ -1191,7 +1712,6 @@ async function generateSlowMoHighlightClip() {
     }
   }
 
-  // Render ~5 seconds of slow-motion frames
   const frameStepMs = Math.max(110, Math.round(5000 / replayFrames.length));
   for (let i = 0; i < replayFrames.length; i++) {
     const fCanvas = replayFrames[i];
@@ -1199,7 +1719,7 @@ async function generateSlowMoHighlightClip() {
     rctx.drawImage(fCanvas, 0, 0, 640, 360);
     rctx.fillStyle = 'rgba(255, 209, 102, 0.92)';
     rctx.font = 'bold 16px sans-serif';
-    rctx.fillText('SLOW-MO 0.5x • TANGLED-THIEVES', 16, 28);
+    rctx.fillText('SLOW-MO 0.5x • TANGLED-THIEVES v2.2', 16, 28);
     await new Promise((res) => setTimeout(res, frameStepMs));
   }
 
@@ -1227,6 +1747,14 @@ function updateInteractions(time, dt, nowMs) {
 
   updateSeesaws(dt);
 
+  for (const obs of activeObstacles) {
+    const offset = Math.sin(time * obs.patrolSpeed + obs.phase) * obs.patrolRange;
+    obs.pos.copy(obs.basePos);
+    obs.pos[obs.patrolAxis] += offset;
+    obs.mesh.rotation.y += dt * 1.8;
+    obs.mesh.scale.lerp(new THREE.Vector3(1, 1, 1), 10 * dt);
+  }
+
   for (const mp of activeMovingPlatforms) {
     const prev = mp.pos.clone();
     const offset = Math.sin(time * mp.speed) * mp.range;
@@ -1239,7 +1767,6 @@ function updateInteractions(time, dt, nowMs) {
     b.mesh.scale.lerp(new THREE.Vector3(1, 1, 1), 10 * dt);
   }
 
-  // Power switch check in Level 3
   if (powerSwitchObj && !powerSwitchActivated) {
     powerSwitchObj.orb.rotation.y += dt * 3;
     for (const ch of activeThieves) {
@@ -1257,7 +1784,6 @@ function updateInteractions(time, dt, nowMs) {
     }
   }
 
-  // Treasures spin & pickup
   for (const tr of activeTreasures) {
     if (tr.collected) continue;
     tr.gem.rotation.y += dt * 2.2;
@@ -1272,13 +1798,12 @@ function updateInteractions(time, dt, nowMs) {
         collectedTreasures++;
         sfx.pickup();
         updateHUD();
-        showToast(`💎 ${ch.name} chôm được "${tr.name}"! (Nặng thêm +${Math.round(tr.weight * 100)}%)`);
+        showToast(`💎 ${ch.emoji} ${ch.name} chôm được "${tr.name}"! (Nặng thêm +${Math.round(tr.weight * 100)}%)`);
         break;
       }
     }
   }
 
-  // Exit Portal check
   if (exitPortal) {
     exitPortal.swirl.rotation.z += dt * 1.8;
     const allAtExit = activeThieves.every(ch => ch.pos.distanceTo(exitPortal.pos) < 1.9);
@@ -1294,7 +1819,6 @@ function updateInteractions(time, dt, nowMs) {
     }
   }
 
-  // Fall check
   if (activeThieves.some(ch => ch.pos.y < -6.5)) {
     respawnSquadFromFall();
   }
@@ -1323,7 +1847,7 @@ function getViralAward() {
     };
   }
   return {
-    name: "Băng Trộm Dính Chùm",
+    name: "Băng Trộm Meme Dính Chùm",
     desc: `${activeThieves.length} thành viên phối hợp trong ${currentRoomCode} với lực căng dây ${Math.round(maxTensionReached * 100)}%!`
   };
 }
@@ -1341,8 +1865,8 @@ function completeLevel() {
   document.getElementById('stat-falls').textContent = fallCount;
 
   if (currentLevelIdx >= LEVELS.length - 1) {
-    document.getElementById('clear-tag').textContent = "👑 PHÁ ĐẢO TOÀN BỘ BẢO TÀNG!";
-    document.getElementById('clear-title').textContent = "HUYỀN THOẠI ĐẠO CHÍCH";
+    document.getElementById('clear-tag').textContent = "👑 PHÁ ĐẢO TOÀN BỘ VŨ TRỤ MEME!";
+    document.getElementById('clear-title').textContent = "HUYỀN THOẠI ĐẠO CHÍCH v2.2";
     btnNextLevel.textContent = "Chơi Lại Từ Đầu 🔁";
   } else {
     document.getElementById('clear-tag').textContent = "🎉 PHI VỤ THÀNH CÔNG!";
@@ -1357,16 +1881,15 @@ function completeLevel() {
 function downloadSlowMoReplay() {
   if (lastReplayBlobUrl) {
     const link = document.createElement('a');
-    link.download = `tangled-thieves-replay-5s.webm`;
+    link.download = `tangled-thieves-v2.2-replay-5s.webm`;
     link.href = lastReplayBlobUrl;
     link.click();
     showToast("🎥 Đã tải clip quay chậm 5 giây!");
     return;
   }
-  // Fallback PNG frame if WebM MediaRecorder is unavailable
   const fallbackCanvas = replayFrames[replayFrames.length - 1] || replayPreviewCanvas;
   const link = document.createElement('a');
-  link.download = `tangled-thieves-highlight.png`;
+  link.download = `tangled-thieves-v2.2-highlight.png`;
   link.href = fallbackCanvas.toDataURL('image/png');
   link.click();
   showToast("📸 Đã lưu ảnh Highlight quay chậm!");
@@ -1390,7 +1913,7 @@ function downloadShareCard() {
 
   ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 20px sans-serif';
-  ctx.fillText(`TANGLED-THIEVES • ${currentRoomCode}`, 50, 70);
+  ctx.fillText(`TANGLED-THIEVES v2.2 • ${currentRoomCode}`, 50, 70);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 42px sans-serif';
@@ -1416,20 +1939,26 @@ function downloadShareCard() {
   ctx.fillText(`Màn: ${LEVELS[currentLevelIdx].name} · ${activeThieves.length} người`, 550, 455);
 
   const link = document.createElement('a');
-  link.download = `tangled-thieves-bao-thu.png`;
+  link.download = `tangled-thieves-v2.2-bao-thu.png`;
   link.href = shareCanvas.toDataURL('image/png');
   link.click();
-  showToast("📸 Đã tải thẻ ảnh Báo Thủ về máy!");
+  showToast("📸 Đã tải thẻ ảnh Báo Thủ v2.2 về máy!");
 }
 
 // --- UI Event Listeners ---
 function safeInitGame() {
+  if (playMode === 'online' && !areAllOnlinePlayersReady()) {
+    showToast("⏳ Chế độ Online cần đủ người vào phòng, tự chọn nhân vật & bấm Sẵn sàng!");
+    return;
+  }
+
   try {
     sfx.init();
   } catch (_) {}
 
   traitorEnabled = !!chkTraitor.checked;
   aiAssistEnabled = !!chkAiAssist.checked;
+  arenaScaleMode = selectArenaScale.value;
 
   if (selectRoom.value === 'custom') {
     const val = (customRoomInput.value || '').trim().toUpperCase() || 'VIP99';
@@ -1456,7 +1985,8 @@ function safeInitGame() {
   hud.classList.remove('hidden');
   controlsBar.classList.remove('hidden');
 
-  showToast(`🎮 Vào ${currentRoomCode} với ${selectedPlayerCount} người chơi!`);
+  const modeText = playMode === 'online' ? 'Online' : 'Tự Chơi';
+  showToast(`🎮 Vào ${currentRoomCode} (${modeText}) với ${selectedPlayerCount} người chơi!`);
 }
 
 btnPlayCoop.addEventListener('click', (e) => {
@@ -1491,6 +2021,10 @@ btnLobby.addEventListener('click', () => {
   controlsBar.classList.add('hidden');
   screenClear.classList.add('hidden');
   screenStart.classList.remove('hidden');
+  if (playMode === 'online') {
+    renderOnlineLobby();
+  }
+  updateStartButtonState();
 });
 
 btnTiltShift.addEventListener('click', () => {
@@ -1535,7 +2069,6 @@ function animate(now) {
     solveElasticRope(dt);
     updateInteractions(elapsed, dt, now);
 
-    // Compute squad midpoint & spread
     const midpoint = new THREE.Vector3();
     for (const ch of activeThieves) midpoint.add(ch.pos);
     midpoint.divideScalar(Math.max(1, activeThieves.length));
@@ -1548,31 +2081,32 @@ function animate(now) {
     }
 
     camTarget.lerp(midpoint, 5 * dt);
+    const scaleBoost = arenaScaleMode === 'wide' ? 2.2 : (arenaScaleMode === 'compact' ? -1.2 : 0);
     const desiredCamPos = new THREE.Vector3(
       camTarget.x,
-      camTarget.y + 8.8 + maxSpread * 0.42,
-      camTarget.z + 14.0 + maxSpread * 0.62
+      camTarget.y + 9.2 + scaleBoost * 0.5 + maxSpread * 0.42,
+      camTarget.z + 14.5 + scaleBoost + maxSpread * 0.62
     );
     camera.position.lerp(desiredCamPos, 4 * dt);
     camera.lookAt(camTarget);
     bokehPass.uniforms['focus'].value = camera.position.distanceTo(camTarget);
   } else if (gameState === 'menu') {
-    camera.position.set(Math.sin(elapsed * 0.35) * 14.5, 11.2, Math.cos(elapsed * 0.35) * 14.5);
+    camera.position.set(Math.sin(elapsed * 0.35) * 15.5, 11.8, Math.cos(elapsed * 0.35) * 15.5);
     camera.lookAt(0, 1.5, 0);
     bokehPass.uniforms['focus'].value = camera.position.length();
   }
 
   try {
-      if (tiltShiftEnabled && composer) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
-      }
-    } catch (renderErr) {
-      tiltShiftEnabled = false;
-      btnTiltShift.classList.remove('active-tool');
+    if (tiltShiftEnabled && composer) {
+      composer.render();
+    } else {
       renderer.render(scene, camera);
     }
+  } catch (renderErr) {
+    tiltShiftEnabled = false;
+    btnTiltShift.classList.remove('active-tool');
+    renderer.render(scene, camera);
+  }
 }
 
 rebuildRosterAndControls();

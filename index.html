@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tangled Thieves v3 — Đạo Chích Dính Chùm 3D</title>
+  <title>Tangled Thieves v2.2 — Đạo Chích Meme Dính Chùm 3D</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
@@ -20,7 +20,7 @@
           <span class="badge-icon">🏰</span>
           <div>
             <div class="badge-label">MÀN CHƠI</div>
-            <div id="hud-level" class="badge-value">1 / 3 — Bàn Trà Chiều</div>
+            <div id="hud-level" class="badge-value">1 / 4 — Bàn Trà Chiều</div>
           </div>
         </div>
         <div class="badge loot-badge">
@@ -35,6 +35,13 @@
           <div>
             <div class="badge-label">LOẠI DÂY</div>
             <div id="hud-rope-type" class="badge-value">Đàn Hồi</div>
+          </div>
+        </div>
+        <div class="badge mode-badge">
+          <span class="badge-icon" id="hud-mode-icon">🎮</span>
+          <div>
+            <div class="badge-label">CHẾ ĐỘ</div>
+            <div id="hud-mode-label" class="badge-value">Tự Chơi</div>
           </div>
         </div>
       </div>
@@ -76,23 +83,48 @@
     <!-- Start / Lobby Screen Overlay -->
     <div id="screen-start" class="overlay">
       <div class="card hero-card">
-        <div class="pill-tag">✨ 3D DIORAMA TOY-WORLD · TỐI ĐA 5 NGƯỜI CHƠI</div>
-        <h1 class="game-title">TANGLED THIEVES </h1>
-        <p class="game-subtitle">Đạo Chích Dính Chùm — Bắn Ná Đồng Đội, Cướp Kho Báu Tí Hon!</p>
+        <div class="pill-tag">🐾 MEME SQUAD 3D DIORAMA · V2.2 · TỐI ĐA 5 NGƯỜI CHƠI</div>
+        <h1 class="game-title">TANGLED THIEVES <span>v2.2</span></h1>
+        <p class="game-subtitle">Đạo Chích Meme Dính Chùm — Mèo, Chó, Gấu Trúc, Bò & Vịt Cưng Cướp Kho Báu!</p>
 
-        <!-- Step 1: Player Count (1 - 5) & Room -->
+        <!-- Step 0: Play Mode Selection (Self-Play vs Online Multi Lobby) -->
         <div class="lobby-section">
           <div class="lobby-row-top">
-            <div class="lobby-label">1. CHỌN SỐ LƯỢNG NGƯỜI CHƠI (TỐI ĐA 5)</div>
+            <div class="lobby-label">0. CHỌN CHẾ ĐỘ CHƠI</div>
             <div class="room-box">
               <span>Phòng:</span>
               <select id="select-room" class="room-select">
-                <option value="101">Phòng #101 (Băng Trộm Tí Hon)</option>
+                <option value="101">Phòng #101 (Băng Trộm Meme)</option>
                 <option value="202">Phòng #202 (Giờ G Đột Nhập)</option>
                 <option value="303">Phòng #303 (Đêm Trắng Bảo Tàng)</option>
                 <option value="custom">Tạo Phòng Mới...</option>
               </select>
               <input id="custom-room-input" class="room-input hidden" type="text" maxlength="12" placeholder="Mã phòng..." />
+            </div>
+          </div>
+          <div class="mode-switch-grid">
+            <button type="button" id="mode-btn-self" class="mode-card-btn active" data-mode="self">
+              <span class="mode-card-title">🎮 Chế Độ Tự Chơi</span>
+              <span class="mode-card-desc">Tự chọn số lượng & tự điều khiển từng nhân vật trên cùng 1 máy như hiện tại.</span>
+            </button>
+            <button type="button" id="mode-btn-online" class="mode-card-btn" data-mode="online">
+              <span class="mode-card-title">🌐 Nhiều Người Chơi Online</span>
+              <span class="mode-card-desc">Đợi đủ người vào phòng & từng người tự chọn nhân vật + bấm Sẵn Sàng mới bắt đầu!</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 1: Player Count (1 - 5) & Map Scale / Arena Size -->
+        <div class="lobby-section">
+          <div class="lobby-row-top">
+            <div class="lobby-label">1. SỐ LƯỢNG NGƯỜI CHƠI (TỐI ĐA 5)</div>
+            <div class="arena-scale-box">
+              <span>Bối cảnh / Sân chơi:</span>
+              <select id="select-arena-scale" class="room-select">
+                <option value="compact">Hẹp & Gọn (Compact)</option>
+                <option value="balanced" selected>Linh Hoạt Vừa (Balanced)</option>
+                <option value="wide">Rộng Lớn & Thoáng (Wide Arena)</option>
+              </select>
             </div>
           </div>
           <div id="player-count-selector" class="count-pills">
@@ -104,10 +136,25 @@
           </div>
         </div>
 
-        <!-- Step 2: Character Selection (up to 5 characters) -->
-        <div class="lobby-section">
-          <div class="lobby-label">2. CHỌN NHÂN VẬT CHO TỪNG NGƯỜI CHƠI</div>
+        <!-- Step 2: Character Selection (Self-play slots OR Online Waiting Room) -->
+        <div class="lobby-section" id="self-char-section">
+          <div class="lobby-label">2. CHỌN NHÂN VẬT MEME CHO TỪNG NGƯỜI CHƠI</div>
           <div id="character-slots" class="char-slots-grid"></div>
+        </div>
+
+        <!-- Online Multiplayer Waiting Room (shown when mode === 'online') -->
+        <div class="lobby-section hidden" id="online-waiting-section">
+          <div class="lobby-row-top">
+            <div class="lobby-label">2. PHÒNG CHỜ ONLINE — ĐỢI ĐỦ NGƯỜI & TỰ CHỌN NHÂN VẬT</div>
+            <div class="online-actions-mini">
+              <button type="button" id="btn-sim-join" class="mini-btn">➕ Mô Phỏng Người Vào Phòng</button>
+              <button type="button" id="btn-sim-all-ready" class="mini-btn">⚡ Tất Cả Sẵn Sàng</button>
+            </div>
+          </div>
+          <div id="online-lobby-status" class="online-status-banner">
+            Đang chờ đủ người chơi vào phòng... (0 / 2 sẵn sàng)
+          </div>
+          <div id="online-player-cards" class="online-cards-grid"></div>
         </div>
 
         <!-- Step 3: Modes (Traitor & AI Partner) -->
