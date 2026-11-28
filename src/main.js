@@ -201,12 +201,9 @@ function formatJoinTime(ts) {
 }
 
 function renderOnlineLobby(forceRender = false) {
-  // Do NOT wipe DOM while user is actively focusing/opening a character <select> inside onlinePlayerCards
+  // Only skip re-building DOM if user has a <select> open AND nothing in peers/room changed
   const activeEl = document.activeElement;
-  if (!forceRender && activeEl && onlinePlayerCards.contains(activeEl) && activeEl.tagName === 'SELECT') {
-    updateStartButtonState();
-    return;
-  }
+  const isSelectOpen = !!(activeEl && onlinePlayerCards.contains(activeEl) && activeEl.tagName === 'SELECT');
 
   const peers = roomSync.getAllPeersInRoom();
   latestOnlinePeers = peers;
@@ -229,7 +226,7 @@ function renderOnlineLobby(forceRender = false) {
     }))
   });
 
-  if (!forceRender && lobbyKey === lastRenderedLobbyKey) {
+  if (!forceRender && (lobbyKey === lastRenderedLobbyKey || isSelectOpen)) {
     updateStartButtonState();
     return;
   }
