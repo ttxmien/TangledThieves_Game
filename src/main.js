@@ -1199,7 +1199,7 @@ async function generateSlowMoHighlightClip() {
     rctx.drawImage(fCanvas, 0, 0, 640, 360);
     rctx.fillStyle = 'rgba(255, 209, 102, 0.92)';
     rctx.font = 'bold 16px sans-serif';
-    rctx.fillText('SLOW-MO 0.5x • SOUL-LINK HEIST', 16, 28);
+    rctx.fillText('SLOW-MO 0.5x • TANGLED-THIEVES', 16, 28);
     await new Promise((res) => setTimeout(res, frameStepMs));
   }
 
@@ -1390,7 +1390,7 @@ function downloadShareCard() {
 
   ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 20px sans-serif';
-  ctx.fillText(`SOUL-LINK HEIST • ${currentRoomCode}`, 50, 70);
+  ctx.fillText(`TANGLED-THIEVES • ${currentRoomCode}`, 50, 70);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 42px sans-serif';
