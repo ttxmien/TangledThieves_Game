@@ -1423,27 +1423,50 @@ function downloadShareCard() {
 }tangled-thieves
 
 // --- UI Event Listeners ---
-btnPlayCoop.addEventListener('click', () => {
-  sfx.init();
+function safeInitGame() {
+  try {
+    sfx.init();
+  } catch (_) {}
+
   traitorEnabled = !!chkTraitor.checked;
   aiAssistEnabled = !!chkAiAssist.checked;
+
   if (selectRoom.value === 'custom') {
-    const val = customRoomInput.value.trim().toUpperCase() || 'VIP99';
+    const val = (customRoomInput.value || '').trim().toUpperCase() || 'VIP99';
     currentRoomCode = `PHÒNG #${val}`;
   } else {
     currentRoomCode = `PHÒNG #${selectRoom.value}`;
   }
   hudRoomTag.textContent = currentRoomCode;
 
+  currentLevelIdx = 0;
+  replayFrames.length = 0;
+  lastReplayBlobUrl = null;
+  stealthRevealTimer = 0;
+
   rebuildRosterAndControls();
+  loadLevel(currentLevelIdx);
+  levelStartTime = performance.now();
+  elapsedSeconds = 0;
+  hudTimer.textContent = '00:00';
+  gameState = 'playing';
+
+  screenClear.classList.add('hidden');
   screenStart.classList.add('hidden');
   hud.classList.remove('hidden');
   controlsBar.classList.remove('hidden');
-  currentLevelIdx = 0;
-  replayFrames.length = 0;
-  loadLevel(currentLevelIdx);
-  gameState = 'playing';
+
   showToast(`🎮 Vào ${currentRoomCode} với ${selectedPlayerCount} người chơi!`);
+}
+
+btnPlayCoop.addEventListener('click', (e) => {
+  e.preventDefault();
+  try {
+    safeInitGame();
+  } catch (err) {
+    console.error('Lỗi khi bắt đầu phi vụ:', err);
+    showToast('⚠️ Có lỗi khi khởi tạo màn chơi, xem Console (F12) để rõ chi tiết.');
+  }
 });
 
 btnNextLevel.addEventListener('click', () => {
@@ -1539,11 +1562,17 @@ function animate(now) {
     bokehPass.uniforms['focus'].value = camera.position.length();
   }
 
-  if (tiltShiftEnabled) {
-    composer.render();
-  } else {
-    renderer.render(scene, camera);
-  }
+  try {
+      if (tiltShiftEnabled && composer) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    } catch (renderErr) {
+      tiltShiftEnabled = false;
+      btnTiltShift.classList.remove('active-tool');
+      renderer.render(scene, camera);
+    }
 }
 
 rebuildRosterAndControls();
