@@ -41,8 +41,11 @@ const selfCharSection = document.getElementById('self-char-section');
 const onlineWaitingSection = document.getElementById('online-waiting-section');
 const onlineLobbyStatus = document.getElementById('online-lobby-status');
 const onlinePlayerCards = document.getElementById('online-player-cards');
-const btnSimJoin = document.getElementById('btn-sim-join');
-const btnSimAllReady = document.getElementById('btn-sim-all-ready');
+import { RoomSyncEngine } from './netSync.js';
+
+const onlineNicknameInput = document.getElementById('online-nickname-input');
+const onlineWsInput = document.getElementById('online-ws-input');
+const btnConnectWs = document.getElementById('btn-connect-ws');
 
 const selectArenaScale = document.getElementById('select-arena-scale');
 const countButtons = Array.from(document.querySelectorAll('.count-btn'));
@@ -113,8 +116,7 @@ warmAccentLight.position.set(11, 8, 9);
 scene.add(warmAccentLight);
 
 // --- Lobby & Multiplayer Configuration State ---
-// playMode: 'self' (Tự chơi - tự chọn số lượng & điều khiển từng người) | 'online' (Nhiều người chơi online - đợi đủ người & tự chọn nhân vật)
-let playMode = 'self';
+let playMode = 'self'; // 'self' | 'online'
 let arenaScaleMode = 'balanced'; // 'compact' | 'balanced' | 'wide'
 let selectedPlayerCount = 2; // 1..5
 let selectedCharIds = ['cat_meme', 'dog_meme', 'panda_meme', 'cow_meme', 'duck_meme'];
@@ -123,44 +125,63 @@ let traitorEnabled = false;
 let aiAssistEnabled = true;
 let traitorCharId = null;
 
-// Online lobby state: slots represent connected online players up to selectedPlayerCount
-let onlineSlots = [];
-const ONLINE_BOT_NAMES = ['Bé Miu Online', 'Cậu Vàng Net', 'Gấu Trúc WiFi', 'Bò Sữa Ping99', 'Vịt Quạc 5G'];
+let latestOnlinePeers = [];
 
-function syncOnlineSlots() {
-  const next = [];
-  for (let i = 0; i < selectedPlayerCount; i++) {
-    const existing = onlineSlots[i];
-    const defaultChar = CHARACTER_ROSTER[i % CHARACTER_ROSTER.length].id;
-    const chosenChar = existing && CHARACTER_ROSTER.some(c => c.id === existing.charId)
-      ? existing.charId
-      : defaultChar;
-    next.push({
-      slotIndex: i,
-      playerName: existing ? existing.playerName : (i === 0 ? 'Bạn (Host)' : ONLINE_BOT_NAMES[i % ONLINE_BOT_NAMES.length]),
-      joined: existing ? existing.joined : (i === 0),
-      ready: existing ? existing.ready : false,
-      charId: chosenChar
-    });
+const roomSync = new RoomSyncEngine((snapshot) => {
+  latestOnlinePeers = snapshot.peers || [];
+  if (snapshot.config) {
+    if (typeof snapshot.config.targetCount === 'number' && snapshot.config.targetCount >= 1 && snapshot.config.targetCount <= 5) {
+      selectedPlayerCount = snapshot.config.targetCount;
+      countButtons.forEach(b => b.classList.toggle('active', Number(b.dataset.count) === selectedPlayerCount));
+    }
+    if (snapshot.config.arenaScale) {
+      arenaScaleMode = snapshot.config.arenaScale;
+      selectArenaScale.value = arenaScaleMode;
+    }
+    if (typeof snapshot.config.traitorEnabled === 'boolean') {
+      traitorEnabled = snapshot.config.traitorEnabled;
+      chkTraitor.checked = traitorEnabled;
+    }
+    if (typeof snapshot.config.aiAssistEnabled === 'boolean') {
+      aiAssistEnabled = snapshot.config.aiAssistEnabled;
+      chkAiAssist.checked = aiAssistEnabled;
+    }
+    if (playMode === 'online' && snapshot.config.gameStarted && gameState !== 'playing') {
+      startMatchInternal(snapshot.config.levelIdx || 0, true);
+    } else if (playMode === 'online' && !snapshot.config.gameStarted && gameState === 'playing') {
+      returnToLobbyInternal(true);
+    }
   }
-  onlineSlots = next;
+  if (playMode === 'online' && gameState === 'menu') {
+    renderOnlineLobby();
+    updateStartButtonState();
+  }
+});
+
+function getEffectiveRoomCode() {
+  if (selectRoom.value === 'custom') {
+    const val = (customRoomInput.value || '').trim().toUpperCase() || 'VIP99';
+    return `PHÒNG #${val}`;
+  }
+  return `PHÒNG #${selectRoom.value}`;
 }
 
 function areAllOnlinePlayersReady() {
   if (playMode !== 'online') return true;
-  if (onlineSlots.length !== selectedPlayerCount) return false;
-  return onlineSlots.every(s => s.joined && s.ready);
+  if (latestOnlinePeers.length < selectedPlayerCount) return false;
+  const activePeers = latestOnlinePeers.slice(0, selectedPlayerCount);
+  return activePeers.every(p => !!p.ready);
 }
 
 function updateStartButtonState() {
   if (playMode === 'online') {
-    const joinedCount = onlineSlots.filter(s => s.joined).length;
-    const readyCount = onlineSlots.filter(s => s.joined && s.ready).length;
+    const joinedCount = Math.min(latestOnlinePeers.length, selectedPlayerCount);
+    const readyCount = latestOnlinePeers.slice(0, selectedPlayerCount).filter(p => p.ready).length;
     const allOk = joinedCount === selectedPlayerCount && readyCount === selectedPlayerCount;
     btnPlayCoop.disabled = !allOk;
     btnPlayCoop.textContent = allOk
       ? '🚀 ĐỦ NGƯỜI & SẴN SÀNG — VÀO TRẬN!'
-      : `⏳ ĐỢI ĐỦ NGƯỜI & SẴN SÀNG (${readyCount}/${selectedPlayerCount})`;
+      : `⏳ ĐỢI ĐỦ NGƯỜI (${joinedCount}/${selectedPlayerCount}) & SẴN SÀNG (${readyCount}/${selectedPlayerCount})`;
   } else {
     btnPlayCoop.disabled = false;
     btnPlayCoop.textContent = '🚀 BẮT ĐẦU PHI VỤ NGAY!';
@@ -168,115 +189,98 @@ function updateStartButtonState() {
 }
 
 function renderOnlineLobby() {
-  syncOnlineSlots();
-  const joinedCount = onlineSlots.filter(s => s.joined).length;
-  const readyCount = onlineSlots.filter(s => s.joined && s.ready).length;
+  const peers = roomSync.getAllPeersInRoom();
+  latestOnlinePeers = peers;
+  const joinedCount = Math.min(peers.length, selectedPlayerCount);
+  const readyCount = peers.slice(0, selectedPlayerCount).filter(p => p.ready).length;
   const allOk = joinedCount === selectedPlayerCount && readyCount === selectedPlayerCount;
 
+  const wsBadge = roomSync.wsConnected ? ' · 🌐 WS Đã Kết Nối' : ' · 🗂️ Đa Tab / Ẩn Danh Sync';
   onlineLobbyStatus.classList.toggle('ready-all', allOk);
   if (allOk) {
-    onlineLobbyStatus.textContent = `✅ Đã đủ ${selectedPlayerCount}/${selectedPlayerCount} người chơi vào phòng & đã tự chọn nhân vật Sẵn Sàng! Bấm nút bên dưới để bắt đầu.`;
+    onlineLobbyStatus.textContent = `✅ Đã đủ ${selectedPlayerCount}/${selectedPlayerCount} người trong ${currentRoomCode} & tất cả đã Sẵn sàng!${wsBadge}`;
   } else {
-    onlineLobbyStatus.textContent = `⏳ Phòng ${currentRoomCode}: Đã vào ${joinedCount}/${selectedPlayerCount} người · Sẵn sàng ${readyCount}/${selectedPlayerCount}. Mọi người cần vào phòng, chọn nhân vật meme & bấm Sẵn Sàng!`;
+    onlineLobbyStatus.textContent = `⏳ ${currentRoomCode}: Đã có ${joinedCount}/${selectedPlayerCount} người · Sẵn sàng ${readyCount}/${selectedPlayerCount}${wsBadge}. Hãy mở thêm tab / tab ẩn danh / máy khác cùng mã phòng để vào, chọn nhân vật & bấm Sẵn sàng!`;
   }
 
   onlinePlayerCards.innerHTML = '';
-  onlineSlots.forEach((slot, idx) => {
+  for (let i = 0; i < selectedPlayerCount; i++) {
+    const peer = peers[i];
     const card = document.createElement('div');
-    card.className = `online-slot-card ${slot.joined && slot.ready ? 'is-ready' : ''}`;
-
-    const rosterObj = CHARACTER_ROSTER.find(c => c.id === slot.charId) || CHARACTER_ROSTER[0];
-    const optionsHtml = CHARACTER_ROSTER.map(c =>
-      `<option value="${c.id}" ${c.id === slot.charId ? 'selected' : ''}>${c.emoji} ${c.name}</option>`
-    ).join('');
-
-    if (!slot.joined) {
+    if (!peer) {
+      card.className = 'online-slot-card';
       card.innerHTML = `
         <div class="online-slot-top">
-          <span>Ghế #${idx + 1}: Đang chờ...</span>
-          <span class="ready-pill">Chưa vào</span>
+          <span>Ghế #${i + 1}: Đang chờ vào phòng...</span>
+          <span class="ready-pill">Chờ kết nối</span>
         </div>
-        <button type="button" class="ready-toggle-btn" data-join="${idx}">➕ Người Chơi #${idx + 1} Vào Phòng</button>
+        <div class="char-keys-hint">Mở tab / ẩn danh / máy khác & chọn cùng <b>${currentRoomCode}</b></div>
       `;
     } else {
-      card.innerHTML = `
-        <div class="online-slot-top">
-          <span>${rosterObj.emoji} ${slot.playerName}</span>
-          <span class="ready-pill ${slot.ready ? 'ok' : ''}">${slot.ready ? '✔ Sẵn sàng' : 'Đang chọn'}</span>
-        </div>
-        <select class="char-select online-char-select" data-slot="${idx}">${optionsHtml}</select>
-        <button type="button" class="ready-toggle-btn ${slot.ready ? 'is-ready' : ''}" data-ready="${idx}">
-          ${slot.ready ? '✅ Đã Sẵn Sàng (Bấm hủy)' : '✋ Xác Nhận Sẵn Sàng'}
-        </button>
-      `;
+      const rosterObj = CHARACTER_ROSTER.find(c => c.id === peer.charId) || CHARACTER_ROSTER[i % CHARACTER_ROSTER.length];
+      card.className = `online-slot-card ${peer.ready ? 'is-ready' : ''}`;
+
+      if (peer.isSelf) {
+        const optionsHtml = CHARACTER_ROSTER.map(c =>
+          `<option value="${c.id}" ${c.id === peer.charId ? 'selected' : ''}>${c.emoji} ${c.name}</option>`
+        ).join('');
+        card.innerHTML = `
+          <div class="online-slot-top">
+            <span>${rosterObj.emoji} ${peer.nickname} <span class="peer-self-tag">BẠN</span></span>
+            <span class="ready-pill ${peer.ready ? 'ok' : ''}">${peer.ready ? '✔ Sẵn sàng' : 'Đang chọn'}</span>
+          </div>
+          <select class="char-select online-self-char-select">${optionsHtml}</select>
+          <button type="button" class="ready-toggle-btn online-self-ready-btn ${peer.ready ? 'is-ready' : ''}">
+            ${peer.ready ? '✅ Đã Sẵn Sàng (Bấm hủy)' : '✋ Xác Nhận Sẵn Sàng'}
+          </button>
+        `;
+      } else {
+        card.innerHTML = `
+          <div class="online-slot-top">
+            <span>${rosterObj.emoji} ${peer.nickname}</span>
+            <span class="ready-pill ${peer.ready ? 'ok' : ''}">${peer.ready ? '✔ Sẵn sàng' : 'Đang chọn'}</span>
+          </div>
+          <div class="char-keys-hint">Nhân vật: <b>${rosterObj.emoji} ${rosterObj.name}</b><br/>${rosterObj.memeTag}</div>
+        `;
+      }
     }
     onlinePlayerCards.appendChild(card);
-  });
+  }
 
-  onlinePlayerCards.querySelectorAll('[data-join]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const idx = Number(e.target.dataset.join);
-      onlineSlots[idx].joined = true;
-      onlineSlots[idx].ready = false;
-      sfx.pickup();
-      showToast(`🌐 ${onlineSlots[idx].playerName} đã vào ${currentRoomCode}! Hãy chọn nhân vật & bấm Sẵn sàng.`);
-      renderOnlineLobby();
-      updateStartButtonState();
-    });
-  });
-
-  onlinePlayerCards.querySelectorAll('.online-char-select').forEach((sel) => {
-    sel.addEventListener('change', (e) => {
-      const idx = Number(e.target.dataset.slot);
+  const selfCharSel = onlinePlayerCards.querySelector('.online-self-char-select');
+  if (selfCharSel) {
+    selfCharSel.addEventListener('change', (e) => {
       const chosenId = e.target.value;
-      const prevId = onlineSlots[idx].charId;
-      const conflictIdx = onlineSlots.findIndex((s, i) => i !== idx && s.joined && s.charId === chosenId);
-      if (conflictIdx !== -1) {
-        onlineSlots[conflictIdx].charId = prevId;
-        onlineSlots[conflictIdx].ready = false;
-      }
-      onlineSlots[idx].charId = chosenId;
-      onlineSlots[idx].ready = false;
-      renderOnlineLobby();
-      updateStartButtonState();
+      roomSync.setLocalCharacter(chosenId);
+      sfx.pickup();
     });
-  });
+  }
 
-  onlinePlayerCards.querySelectorAll('[data-ready]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const idx = Number(e.target.dataset.ready);
-      onlineSlots[idx].ready = !onlineSlots[idx].ready;
+  const selfReadyBtn = onlinePlayerCards.querySelector('.online-self-ready-btn');
+  if (selfReadyBtn) {
+    selfReadyBtn.addEventListener('click', () => {
+      const isNowReady = roomSync.toggleLocalReady();
       sfx.jump();
-      renderOnlineLobby();
-      updateStartButtonState();
+      showToast(isNowReady ? '✅ Bạn đã sẵn sàng vào trận!' : '↩️ Bạn đã hủy trạng thái sẵn sàng.');
     });
-  });
+  }
 }
 
-btnSimJoin.addEventListener('click', () => {
-  syncOnlineSlots();
-  for (const s of onlineSlots) {
-    if (!s.joined) {
-      s.joined = true;
-      s.ready = false;
-    }
-  }
-  sfx.pickup();
-  showToast('🌐 Đã đủ người chơi vào phòng! Từng người có thể tự chọn nhân vật & bấm Sẵn sàng.');
-  renderOnlineLobby();
-  updateStartButtonState();
+onlineNicknameInput.addEventListener('change', () => {
+  const nick = (onlineNicknameInput.value || '').trim() || 'Người Chơi Online';
+  roomSync.localPeer.nickname = nick;
+  roomSync.joinRoom(currentRoomCode, nick, roomSync.localPeer.charId, {
+    targetCount: selectedPlayerCount,
+    arenaScale: arenaScaleMode,
+    traitorEnabled: !!chkTraitor.checked,
+    aiAssistEnabled: !!chkAiAssist.checked
+  });
 });
 
-btnSimAllReady.addEventListener('click', () => {
-  syncOnlineSlots();
-  for (const s of onlineSlots) {
-    s.joined = true;
-    s.ready = true;
-  }
-  sfx.win();
-  showToast('⚡ Tất cả người chơi online đã chọn nhân vật và Sẵn sàng!');
-  renderOnlineLobby();
-  updateStartButtonState();
+btnConnectWs.addEventListener('click', () => {
+  const url = (onlineWsInput.value || '').trim();
+  roomSync.connectWebSocket(url);
+  showToast(url ? `🔌 Đang kết nối WebSocket: ${url}` : '🗂️ Đã ngắt WS, dùng chế độ đồng bộ Đa Tab / Ẩn danh.');
 });
 
 function setPlayMode(mode) {
@@ -287,10 +291,21 @@ function setPlayMode(mode) {
   if (mode === 'online') {
     selfCharSection.classList.add('hidden');
     onlineWaitingSection.classList.remove('hidden');
+    currentRoomCode = getEffectiveRoomCode();
+    hudRoomTag.textContent = currentRoomCode;
+    const nick = (onlineNicknameInput.value || '').trim() || `Meme_${roomSync.clientId.slice(-4)}`;
+    onlineNicknameInput.value = nick;
+    roomSync.joinRoom(currentRoomCode, nick, selectedCharIds[0], {
+      targetCount: selectedPlayerCount,
+      arenaScale: arenaScaleMode,
+      traitorEnabled: !!chkTraitor.checked,
+      aiAssistEnabled: !!chkAiAssist.checked
+    });
     renderOnlineLobby();
   } else {
     selfCharSection.classList.remove('hidden');
     onlineWaitingSection.classList.add('hidden');
+    roomSync.broadcastReturnLobby();
     renderCharacterSlots();
   }
   updateStartButtonState();
@@ -301,6 +316,9 @@ modeBtnOnline.addEventListener('click', () => setPlayMode('online'));
 
 selectArenaScale.addEventListener('change', () => {
   arenaScaleMode = selectArenaScale.value;
+  if (playMode === 'online') {
+    roomSync.updateConfig({ arenaScale: arenaScaleMode });
+  }
   if (gameState === 'playing') {
     loadLevel(currentLevelIdx);
     showToast(`🗺️ Đã chuyển bối cảnh sân chơi sang: ${selectArenaScale.selectedOptions[0].text}`);
@@ -350,6 +368,7 @@ countButtons.forEach((btn) => {
     selectedPlayerCount = Number(btn.dataset.count);
     countButtons.forEach(b => b.classList.toggle('active', b === btn));
     if (playMode === 'online') {
+      roomSync.updateConfig({ targetCount: selectedPlayerCount });
       renderOnlineLobby();
     } else {
       renderCharacterSlots();
@@ -364,17 +383,30 @@ selectRoom.addEventListener('change', () => {
     customRoomInput.focus();
   } else {
     customRoomInput.classList.add('hidden');
-    currentRoomCode = `PHÒNG #${selectRoom.value}`;
+    currentRoomCode = getEffectiveRoomCode();
     hudRoomTag.textContent = currentRoomCode;
-    if (playMode === 'online') renderOnlineLobby();
+    if (playMode === 'online') {
+      const nick = (onlineNicknameInput.value || '').trim() || `Meme_${roomSync.clientId.slice(-4)}`;
+      roomSync.joinRoom(currentRoomCode, nick, roomSync.localPeer.charId, {
+        targetCount: selectedPlayerCount,
+        arenaScale: arenaScaleMode
+      });
+      renderOnlineLobby();
+    }
   }
 });
 
 customRoomInput.addEventListener('input', () => {
-  const val = customRoomInput.value.trim().toUpperCase() || 'VIP99';
-  currentRoomCode = `PHÒNG #${val}`;
+  currentRoomCode = getEffectiveRoomCode();
   hudRoomTag.textContent = currentRoomCode;
-  if (playMode === 'online') renderOnlineLobby();
+  if (playMode === 'online') {
+    const nick = (onlineNicknameInput.value || '').trim() || `Meme_${roomSync.clientId.slice(-4)}`;
+    roomSync.joinRoom(currentRoomCode, nick, roomSync.localPeer.charId, {
+      targetCount: selectedPlayerCount,
+      arenaScale: arenaScaleMode
+    });
+    renderOnlineLobby();
+  }
 });
 
 renderCharacterSlots();
@@ -718,8 +750,12 @@ let ropeSegmentsVisuals = [];
 
 function getConfiguredCharsForActiveRun() {
   if (playMode === 'online') {
-    syncOnlineSlots();
-    return onlineSlots.map(s => s.charId);
+    const peers = roomSync.getAllPeersInRoom().slice(0, selectedPlayerCount);
+    const chosen = peers.map(p => p.charId);
+    while (chosen.length < selectedPlayerCount) {
+      chosen.push(CHARACTER_ROSTER[chosen.length % CHARACTER_ROSTER.length].id);
+    }
+    return chosen;
   }
   return selectedCharIds.slice(0, selectedPlayerCount);
 }
@@ -750,7 +786,14 @@ function rebuildRosterAndControls() {
     const info = CHARACTER_ROSTER.find(c => c.id === charId) || CHARACTER_ROSTER[i % CHARACTER_ROSTER.length];
     const isHuman = i < chosenIds.length;
     const isTraitor = traitorEnabled && (info.id === traitorCharId);
-    const thief = createThief(info, isHuman, isTraitor);
+    const peerInfo = (playMode === 'online') ? roomSync.getAllPeersInRoom()[i] : null;
+    const isRemotePeer = !!(playMode === 'online' && peerInfo && !peerInfo.isSelf);
+    const thief = createThief(info, isHuman && !isRemotePeer, isTraitor);
+    thief.isRemotePeer = isRemotePeer;
+    thief.remoteClientId = peerInfo ? peerInfo.clientId : null;
+    if (playMode === 'online' && peerInfo && peerInfo.isSelf) {
+      thief.isLocalOnlinePlayer = true;
+    }
     activeThieves.push(thief);
   }
 
@@ -1318,12 +1361,38 @@ const MAX_ROPE_LENGTH = 9.2;
 const SPRING_K = 24.0;
 
 function getInputForThief(ch, dt) {
+  if (ch.isRemotePeer && ch.remoteClientId) {
+    const remote = roomSync.remotePeers.get(ch.remoteClientId);
+    if (remote && remote.input) {
+      return {
+        x: Number(remote.input.x) || 0,
+        z: Number(remote.input.z) || 0,
+        action: !!remote.input.action
+      };
+    }
+    return { x: 0, z: 0, action: false };
+  }
+
   if (ch.isHumanControlled) {
     const k = ch.controls.keys;
-    const moveX = (keys[k.right] ? 1 : 0) - (keys[k.left] ? 1 : 0);
-    const moveZ = (keys[k.down] ? 1 : 0) - (keys[k.up] ? 1 : 0);
-    const action = !!keys[k.action] || (ch.id === 'dog_meme' && !!(keys['ShiftLeft'] || keys['Enter']));
-    return { x: moveX, z: moveZ, action };
+    let moveX = (keys[k.right] ? 1 : 0) - (keys[k.left] ? 1 : 0);
+    let moveZ = (keys[k.down] ? 1 : 0) - (keys[k.up] ? 1 : 0);
+    let action = !!keys[k.action] || (ch.id === 'dog_meme' && !!(keys['ShiftLeft'] || keys['Enter']));
+
+    if (playMode === 'online' && ch.isLocalOnlinePlayer) {
+      const altX = ((keys['KeyD'] || keys['ArrowRight']) ? 1 : 0) - ((keys['KeyA'] || keys['ArrowLeft']) ? 1 : 0);
+      const altZ = ((keys['KeyS'] || keys['ArrowDown']) ? 1 : 0) - ((keys['KeyW'] || keys['ArrowUp']) ? 1 : 0);
+      const altAct = !!(keys['Space'] || keys['ShiftLeft'] || keys['ShiftRight'] || keys['Enter']);
+      moveX = moveX || altX;
+      moveZ = moveZ || altZ;
+      action = action || altAct;
+    }
+
+    const inp = { x: moveX, z: moveZ, action };
+    if (playMode === 'online' && ch.isLocalOnlinePlayer) {
+      roomSync.sendLocalInput(inp);
+    }
+    return inp;
   }
 
   if (!aiAssistEnabled) {
@@ -1946,12 +2015,7 @@ function downloadShareCard() {
 }
 
 // --- UI Event Listeners ---
-function safeInitGame() {
-  if (playMode === 'online' && !areAllOnlinePlayersReady()) {
-    showToast("⏳ Chế độ Online cần đủ người vào phòng, tự chọn nhân vật & bấm Sẵn sàng!");
-    return;
-  }
-
+function startMatchInternal(levelIdx = 0, fromRemoteSync = false) {
   try {
     sfx.init();
   } catch (_) {}
@@ -1959,16 +2023,10 @@ function safeInitGame() {
   traitorEnabled = !!chkTraitor.checked;
   aiAssistEnabled = !!chkAiAssist.checked;
   arenaScaleMode = selectArenaScale.value;
-
-  if (selectRoom.value === 'custom') {
-    const val = (customRoomInput.value || '').trim().toUpperCase() || 'VIP99';
-    currentRoomCode = `PHÒNG #${val}`;
-  } else {
-    currentRoomCode = `PHÒNG #${selectRoom.value}`;
-  }
+  currentRoomCode = getEffectiveRoomCode();
   hudRoomTag.textContent = currentRoomCode;
 
-  currentLevelIdx = 0;
+  currentLevelIdx = levelIdx;
   replayFrames.length = 0;
   lastReplayBlobUrl = null;
   stealthRevealTimer = 0;
@@ -1985,8 +2043,35 @@ function safeInitGame() {
   hud.classList.remove('hidden');
   controlsBar.classList.remove('hidden');
 
+  if (playMode === 'online' && !fromRemoteSync) {
+    roomSync.broadcastStartMatch(currentLevelIdx);
+  }
+
   const modeText = playMode === 'online' ? 'Online' : 'Tự Chơi';
   showToast(`🎮 Vào ${currentRoomCode} (${modeText}) với ${selectedPlayerCount} người chơi!`);
+}
+
+function returnToLobbyInternal(fromRemoteSync = false) {
+  gameState = 'menu';
+  hud.classList.add('hidden');
+  controlsBar.classList.add('hidden');
+  screenClear.classList.add('hidden');
+  screenStart.classList.remove('hidden');
+  if (playMode === 'online') {
+    if (!fromRemoteSync) {
+      roomSync.broadcastReturnLobby();
+    }
+    renderOnlineLobby();
+  }
+  updateStartButtonState();
+}
+
+function safeInitGame() {
+  if (playMode === 'online' && !areAllOnlinePlayersReady()) {
+    showToast("⏳ Chế độ Online cần đủ người vào phòng, tự chọn nhân vật & bấm Sẵn sàng!");
+    return;
+  }
+  startMatchInternal(0, false);
 }
 
 btnPlayCoop.addEventListener('click', (e) => {
@@ -2016,15 +2101,7 @@ btnRestart.addEventListener('click', () => {
 });
 
 btnLobby.addEventListener('click', () => {
-  gameState = 'menu';
-  hud.classList.add('hidden');
-  controlsBar.classList.add('hidden');
-  screenClear.classList.add('hidden');
-  screenStart.classList.remove('hidden');
-  if (playMode === 'online') {
-    renderOnlineLobby();
-  }
-  updateStartButtonState();
+  returnToLobbyInternal(false);
 });
 
 btnTiltShift.addEventListener('click', () => {

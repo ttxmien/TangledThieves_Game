@@ -758,3 +758,24 @@ kbd {
     display: none;
   }
 }
+
+.online-identity-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.ws-input {
+  width: 185px;
+}
+
+.peer-self-tag {
+  font-size: 9.5px;
+  background: rgba(255, 209, 102, 0.22);
+  border: 1px solid #ffd166;
+  color: #ffd166;
+  border-radius: 999px;
+  padding: 1px 6px;
+  margin-left: 4px;
+}

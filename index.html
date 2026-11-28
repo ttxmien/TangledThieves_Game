@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tangled Thieves v2.2 — Đạo Chích Meme Dính Chùm 3D</title>
+  <title>Tangled Thieves v2.3 — Đạo Chích Meme Dính Chùm 3D</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
@@ -83,8 +83,8 @@
     <!-- Start / Lobby Screen Overlay -->
     <div id="screen-start" class="overlay">
       <div class="card hero-card">
-        <div class="pill-tag">🐾 MEME SQUAD 3D DIORAMA · V2.2 · TỐI ĐA 5 NGƯỜI CHƠI</div>
-        <h1 class="game-title">TANGLED THIEVES <span>v2.2</span></h1>
+        <div class="pill-tag">🐾 MEME SQUAD 3D DIORAMA · V2.3 · ĐA TAB / ẨN DANH & ĐA MÁY</div>
+        <h1 class="game-title">TANGLED THIEVES <span>v2.3</span></h1>
         <p class="game-subtitle">Đạo Chích Meme Dính Chùm — Mèo, Chó, Gấu Trúc, Bò & Vịt Cưng Cướp Kho Báu!</p>
 
         <!-- Step 0: Play Mode Selection (Self-Play vs Online Multi Lobby) -->
@@ -109,7 +109,7 @@
             </button>
             <button type="button" id="mode-btn-online" class="mode-card-btn" data-mode="online">
               <span class="mode-card-title">🌐 Nhiều Người Chơi Online</span>
-              <span class="mode-card-desc">Đợi đủ người vào phòng & từng người tự chọn nhân vật + bấm Sẵn Sàng mới bắt đầu!</span>
+              <span class="mode-card-desc">Vào cùng mã phòng qua tab khác / tab ẩn danh / máy khác, tự chọn nhân vật & bấm Sẵn Sàng!</span>
             </button>
           </div>
         </div>
@@ -136,23 +136,24 @@
           </div>
         </div>
 
-        <!-- Step 2: Character Selection (Self-play slots OR Online Waiting Room) -->
+        <!-- Step 2A: Self-Play Character Selection -->
         <div class="lobby-section" id="self-char-section">
           <div class="lobby-label">2. CHỌN NHÂN VẬT MEME CHO TỪNG NGƯỜI CHƠI</div>
           <div id="character-slots" class="char-slots-grid"></div>
         </div>
 
-        <!-- Online Multiplayer Waiting Room (shown when mode === 'online') -->
+        <!-- Step 2B: Real Multi-Tab / Incognito / Cross-Device Online Waiting Room -->
         <div class="lobby-section hidden" id="online-waiting-section">
           <div class="lobby-row-top">
-            <div class="lobby-label">2. PHÒNG CHỜ ONLINE — ĐỢI ĐỦ NGƯỜI & TỰ CHỌN NHÂN VẬT</div>
-            <div class="online-actions-mini">
-              <button type="button" id="btn-sim-join" class="mini-btn">➕ Mô Phỏng Người Vào Phòng</button>
-              <button type="button" id="btn-sim-all-ready" class="mini-btn">⚡ Tất Cả Sẵn Sàng</button>
+            <div class="lobby-label">2. PHÒNG CHỜ ONLINE THẬT — ĐA TAB / ẨN DANH & ĐA MÁY</div>
+            <div class="online-identity-row">
+              <input id="online-nickname-input" class="room-input" type="text" maxlength="16" placeholder="Tên của bạn..." />
+              <input id="online-ws-input" class="room-input ws-input" type="text" placeholder="wss://relay-server (tùy chọn đa máy)" />
+              <button type="button" id="btn-connect-ws" class="mini-btn">🔌 Kết Nối WS</button>
             </div>
           </div>
           <div id="online-lobby-status" class="online-status-banner">
-            Đang chờ đủ người chơi vào phòng... (0 / 2 sẵn sàng)
+            Đang chờ đủ người chơi vào cùng mã phòng... (0 / 2 sẵn sàng)
           </div>
           <div id="online-player-cards" class="online-cards-grid"></div>
         </div>
@@ -174,7 +175,7 @@
             🚀 BẮT ĐẦU PHI VỤ NGAY!
           </button>
         </div>
-        <div class="tip-line">💡 Mẹo: Khi có ≥ 3 nhân vật, 2 người giữ phím bám sàn làm trụ có thể bắn người thứ 3 bay vọt cực cao! Bấm <kbd>H</kbd> để huýt sáo soi dây tàng hình.</div>
+        <div class="tip-line">💡 Online: Mở thêm tab thường hoặc tab ẩn danh cùng mã phòng (VD: <code>PHÒNG #101</code>) để vào phòng, tự chọn nhân vật & bấm Sẵn sàng. Điền thêm WebSocket relay nếu chơi giữa 2 máy khác mạng.</div>
       </div>
     </div>
 
