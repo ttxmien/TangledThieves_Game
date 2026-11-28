@@ -58,3 +58,18 @@ Chào mừng băng đạo chích tí hon đến với **Tangled Thieves**! Bạn
 * Ở màn tổng kết, game trao danh hiệu vui dựa trên lối chơi của cả đội (như *Pháo Thủ Bắn Đồng Đội*, *Cục Tạ Vàng*, *Đôi Bạn Cùng Lùi*...), cho phép **xem lại/tải clip quay chậm** và **tải thẻ ảnh PNG Báo Thủ** để chia sẻ cùng bạn bè.
 
 ---
+## 🌐 Chạy Chế Độ Nhiều Người Chơi Online (v2.7)
+1. **Chạy WebSocket Room Relay Server** (để đồng bộ tức thì giữa **Tab Thường ↔ Tab Ẩn Danh** và **2 Máy Khác Nhau**):
+   ```bash
+   npm install
+   npm run relay
+   ```
+   Server mặc định mở tại `ws://localhost:8787` (hoặc `ws://<IP-máy-host>:8787` khi chơi qua mạng LAN / deploy lên cloud).
+2. **Chạy game**:
+   ```bash
+   npm run dev
+   ```
+3. Chọn **Nhiều Người Chơi Online**, chọn cùng **Mã Phòng** (`PHÒNG #101`, `#202`...):
+   - Thứ tự vào phòng (`Vào #1 · Chủ phòng`, `Vào #2`...) và ghế ngồi (`Ghế #1`, `Ghế #2`...) được đồng bộ trực tiếp từ Room Server.
+   - Nhân vật đã có người chọn sẽ tự động khóa chống trùng.
+   - Khi đủ người & tất cả bấm **Sẵn sàng**, cả phòng cùng vào trận ngay lập tức.

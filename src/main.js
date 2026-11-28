@@ -233,10 +233,10 @@ function renderOnlineLobby(forceRender = false) {
   lastRenderedLobbyKey = lobbyKey;
 
   const wsBadge = roomSync.wsConnected
-    ? ` · 🌐 Đã nối WS (${roomSync.wsUrl})`
+    ? ` · 🌐 Đã nối Room Server (${roomSync.wsUrl}) — Đa máy & Ẩn danh OK`
     : (roomSync.wsStatus === 'connecting'
-      ? ' · 🔄 Đang thử nối WS...'
-      : ' · ⚠️ Chưa nối WS ngoài (chỉ đồng bộ cùng ngữ cảnh lưu trữ)');
+      ? ` · 🔄 Đang kết nối Room Server (${roomSync.wsUrl})...`
+      : ' · 🗂️ Chế độ cùng trình duyệt (Chạy `npm run relay` hoặc nhập URL WS để nối Ẩn danh & Đa máy)');
   onlineLobbyStatus.classList.toggle('ready-all', allOk);
   if (allOk) {
     onlineLobbyStatus.textContent = `✅ Đủ ${selectedPlayerCount}/${selectedPlayerCount} người trong ${currentRoomCode} & tất cả đã Sẵn sàng!${wsBadge}`;

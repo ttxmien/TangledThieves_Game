@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tangled Thieves v2.6 — Đạo Chích Meme Dính Chùm 3D</title>
+  <title>Tangled Thieves v2.7 — Đạo Chích Meme Dính Chùm 3D</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
@@ -83,8 +83,8 @@
     <!-- Start / Lobby Screen Overlay -->
     <div id="screen-start" class="overlay">
       <div class="card hero-card">
-        <div class="pill-tag">🐾 MEME SQUAD 3D DIORAMA · V2.6 · ĐA TAB / ẨN DANH & ĐA MÁY</div>
-        <h1 class="game-title">TANGLED THIEVES <span>v2.6</span></h1>
+        <div class="pill-tag">🐾 MEME SQUAD 3D DIORAMA · V2.7 · ĐA TAB / ẨN DANH & ĐA MÁY</div>
+        <h1 class="game-title">TANGLED THIEVES <span>v2.7</span></h1>
         <p class="game-subtitle">Đạo Chích Meme Dính Chùm — Mèo, Chó, Gấu Trúc, Bò & Vịt Cưng Cướp Kho Báu!</p>
 
         <!-- Step 0: Play Mode Selection (Self-Play vs Online Multi Lobby) -->
@@ -148,7 +148,7 @@
             <div class="lobby-label">2. PHÒNG CHỜ ONLINE THẬT — ĐA TAB / ẨN DANH & ĐA MÁY</div>
             <div class="online-identity-row">
               <input id="online-nickname-input" class="room-input" type="text" maxlength="16" placeholder="Tên của bạn..." />
-              <input id="online-ws-input" class="room-input ws-input" type="text" placeholder="wss://relay-server (tùy chọn đa máy)" />
+              <input id="online-ws-input" class="room-input ws-input" type="text" placeholder="ws://localhost:8787 (hoặc wss://relay)" />
               <button type="button" id="btn-connect-ws" class="mini-btn">🔌 Kết Nối WS</button>
             </div>
           </div>
@@ -175,7 +175,7 @@
             🚀 BẮT ĐẦU PHI VỤ NGAY!
           </button>
         </div>
-        <div class="tip-line">💡 Online: Mở thêm tab thường hoặc tab ẩn danh cùng mã phòng (VD: <code>PHÒNG #101</code>) để vào phòng, tự chọn nhân vật & bấm Sẵn sàng. Điền thêm WebSocket relay nếu chơi giữa 2 máy khác mạng.</div>
+        <div class="tip-line">💡 Online: Chạy <code>npm run relay</code> (mặc định <code>ws://localhost:8787</code>) để đồng bộ tức thì giữa <b>Tab Thường ↔ Tab Ẩn Danh</b> và <b>2 Máy Khác Nhau</b> theo đúng thứ tự vào phòng & không trùng nhân vật!</div>
       </div>
     </div>
 

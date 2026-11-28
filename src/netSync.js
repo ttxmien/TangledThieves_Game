@@ -1,12 +1,9 @@
-// Room & Multiplayer Sync Engine v2.6
-// Designed to synchronize room state across:
-// - Regular tab <-> Incognito/Private tab (same origin via localStorage + storage events + fast loop + BroadcastChannel)
-// - Cross-device / cross-origin / isolated contexts via WebSocket room relay + WebRTC peer channels
-
-const DEFAULT_WS_RELAYS = [
-  'wss://socketsbay.com/wss/v2/1/demo/',
-  'wss://ws.ifelse.io'
-];
+// Room & Multiplayer Sync Engine v2.7
+// Fixes all previous v2.3-v2.6 issues:
+// 1) Never connects to fake public echo servers (which echoed messages back to sender and never synced peers).
+// 2) Auto-connects to local/LAN/cloud WebSocket Room Relay (ws://<host>:8787 or custom wss://) for true cross-device & regular <-> Incognito sync.
+// 3) Simultaneously maintains BroadcastChannel + localStorage instant sync for same-profile tabs.
+// 4) Preserves exact server/room join order (joinedAt -> seatIndex 0..4) and strict character uniqueness.
 
 export class RoomSyncEngine {
   constructor(onRoomStateUpdate) {
@@ -19,6 +16,7 @@ export class RoomSyncEngine {
     this.wsStatus = 'disconnected'; // 'disconnected' | 'connecting' | 'connected'
     this.wsConnected = false;
     this.fastSyncTimer = null;
+    this.reconnectTimer = null;
     this.lastRenderSignature = '';
 
     const now = Date.now();
@@ -51,8 +49,18 @@ export class RoomSyncEngine {
     this._startFastSyncLoop();
   }
 
+  _defaultRelayUrl() {
+    if (typeof window === 'undefined') return 'ws://localhost:8787';
+    const host = window.location.hostname || 'localhost';
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (window.location.protocol === 'https:') {
+      return '';
+    }
+    return `${proto}//${host}:8787`;
+  }
+
   _storageKey(room) {
-    return `tangled_thieves_v26_room_${encodeURIComponent(room)}`;
+    return `tangled_thieves_v27_room_${encodeURIComponent(room)}`;
   }
 
   _bindStorageEvents() {
@@ -63,13 +71,9 @@ export class RoomSyncEngine {
           this._ingestStorageRoomPayload(ev.newValue);
         }
       });
-      window.addEventListener('focus', () => {
-        this.syncNow();
-      });
+      window.addEventListener('focus', () => this.syncNow());
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) {
-          this.syncNow();
-        }
+        if (!document.hidden) this.syncNow();
       });
     }
   }
@@ -89,7 +93,7 @@ export class RoomSyncEngine {
     }
     if (typeof BroadcastChannel !== 'undefined') {
       try {
-        this.bc = new BroadcastChannel(`tangled_thieves_v26_${room}`);
+        this.bc = new BroadcastChannel(`tangled_thieves_v27_${room}`);
         this.bc.onmessage = (event) => {
           const msg = event.data;
           if (!msg || msg.senderId === this.clientId) return;
@@ -102,21 +106,21 @@ export class RoomSyncEngine {
     }
   }
 
-  connectWebSocket(customUrl = '', autoFallback = true) {
-    const cleanUrl = (customUrl || '').trim();
+  connectWebSocket(customUrl = '', autoDefault = true) {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const targetUrl = (customUrl || '').trim() || (autoDefault ? this._defaultRelayUrl() : '');
     if (this.ws) {
       try { this.ws.close(); } catch (_) {}
       this.ws = null;
     }
     this.wsConnected = false;
-    this.wsStatus = 'disconnected';
+    this.wsUrl = targetUrl;
 
-    const candidates = cleanUrl
-      ? [cleanUrl]
-      : (autoFallback ? DEFAULT_WS_RELAYS : []);
-
-    this.wsUrl = cleanUrl || '';
-    if (!candidates.length) {
+    if (!targetUrl) {
+      this.wsStatus = 'disconnected';
       this._emitUpdate(true);
       return;
     }
@@ -124,70 +128,81 @@ export class RoomSyncEngine {
     this.wsStatus = 'connecting';
     this._emitUpdate(true);
 
-    const tryConnectAt = (idx) => {
-      if (idx >= candidates.length) {
+    try {
+      const socket = new WebSocket(targetUrl);
+      this.ws = socket;
+
+      socket.onopen = () => {
+        if (this.ws !== socket) return;
+        this.wsConnected = true;
+        this.wsStatus = 'connected';
+        this._sendNetwork({
+          type: 'join_room',
+          peer: this.localPeer,
+          config: this.roomConfig
+        }, true);
+        this._emitUpdate(true);
+      };
+
+      socket.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (!msg) return;
+          if (msg.room && msg.room !== this.roomCode) return;
+
+          // Authoritative room snapshot from relay-server.js
+          if (msg.type === 'room_snapshot' && Array.isArray(msg.peers)) {
+            this._applyAuthoritativeSnapshot(msg);
+            return;
+          }
+
+          if (msg.senderId === this.clientId) return;
+          this._handleIncomingMessage(msg);
+        } catch (_) {}
+      };
+
+      socket.onclose = () => {
+        if (this.ws !== socket) return;
         this.wsConnected = false;
         this.wsStatus = 'disconnected';
         this._emitUpdate(true);
-        return;
+      };
+
+      socket.onerror = () => {
+        if (this.ws !== socket) return;
+        this.wsConnected = false;
+        this.wsStatus = 'disconnected';
+        this._emitUpdate(true);
+      };
+    } catch (_) {
+      this.wsConnected = false;
+      this.wsStatus = 'disconnected';
+      this._emitUpdate(true);
+    }
+  }
+
+  _applyAuthoritativeSnapshot(snapshot) {
+    if (snapshot.config) {
+      this.roomConfig = { ...this.roomConfig, ...snapshot.config };
+    }
+    const nextRemote = new Map();
+    const now = Date.now();
+    for (const p of snapshot.peers) {
+      if (p.clientId === this.clientId) {
+        this.localPeer.seatIndex = p.seatIndex;
+        this.localPeer.joinedAt = p.joinedAt || this.localPeer.joinedAt;
+        this.localPeer.charId = p.charId || this.localPeer.charId;
+      } else {
+        const prev = this.remotePeers.get(p.clientId);
+        nextRemote.set(p.clientId, {
+          ...(prev || {}),
+          ...p,
+          lastSeen: now
+        });
       }
-      const target = candidates[idx];
-      let opened = false;
-      try {
-        const socket = new WebSocket(target);
-        this.ws = socket;
-
-        const timer = setTimeout(() => {
-          if (!opened) {
-            try { socket.close(); } catch (_) {}
-            tryConnectAt(idx + 1);
-          }
-        }, 2500);
-
-        socket.onopen = () => {
-          clearTimeout(timer);
-          opened = true;
-          this.wsUrl = target;
-          this.wsConnected = true;
-          this.wsStatus = 'connected';
-          this._sendNetwork({
-            type: 'join_room',
-            peer: this.localPeer,
-            config: this.roomConfig
-          }, true);
-          this._emitUpdate(true);
-        };
-
-        socket.onmessage = (ev) => {
-          try {
-            const msg = JSON.parse(ev.data);
-            if (!msg || msg.senderId === this.clientId) return;
-            if (msg.room && msg.room !== this.roomCode) return;
-            this._handleIncomingMessage(msg);
-          } catch (_) {}
-        };
-
-        socket.onclose = () => {
-          clearTimeout(timer);
-          if (this.ws === socket) {
-            this.wsConnected = false;
-            this.wsStatus = 'disconnected';
-            this._emitUpdate(true);
-          }
-        };
-
-        socket.onerror = () => {
-          clearTimeout(timer);
-          if (!opened) {
-            tryConnectAt(idx + 1);
-          }
-        };
-      } catch (_) {
-        tryConnectAt(idx + 1);
-      }
-    };
-
-    tryConnectAt(0);
+    }
+    this.remotePeers = nextRemote;
+    this._emitUpdate(true);
   }
 
   _sendNetwork(payload, forceStorageWrite = true) {
@@ -201,10 +216,19 @@ export class RoomSyncEngine {
       ts: now
     };
 
+    // 1) WebSocket Room Relay (cross-device + regular <-> Incognito)
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify(message));
+      } catch (_) {}
+    }
+
+    // 2) BroadcastChannel (same-profile tabs)
     if (this.bc) {
       try { this.bc.postMessage(message); } catch (_) {}
     }
 
+    // 3) localStorage snapshot (same-profile tabs fallback)
     if (forceStorageWrite || payload.type !== 'input_state') {
       try {
         const key = this._storageKey(this.roomCode);
@@ -224,15 +248,11 @@ export class RoomSyncEngine {
         localStorage.setItem(key, JSON.stringify(doc));
       } catch (_) {}
     }
-
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      try {
-        this.ws.send(JSON.stringify(message));
-      } catch (_) {}
-    }
   }
 
   _ingestStorageRoomPayload(rawValue) {
+    // When connected to authoritative WS relay, WS snapshot is the source of truth
+    if (this.wsConnected) return false;
     if (!rawValue) return false;
     try {
       const doc = JSON.parse(rawValue);
@@ -249,7 +269,7 @@ export class RoomSyncEngine {
         const now = Date.now();
         for (const [pid, pdata] of Object.entries(doc.peers)) {
           if (pid === this.clientId) continue;
-          if (now - (pdata.lastSeen || 0) < 12000) {
+          if (now - (pdata.lastSeen || 0) < 10000) {
             activeRemoteIds.add(pid);
             const prev = this.remotePeers.get(pid);
             const merged = {
@@ -274,11 +294,8 @@ export class RoomSyncEngine {
 
       for (const existingId of Array.from(this.remotePeers.keys())) {
         if (!activeRemoteIds.has(existingId)) {
-          const peerObj = this.remotePeers.get(existingId);
-          if (!peerObj || Date.now() - (peerObj.lastSeen || 0) > 4500) {
-            this.remotePeers.delete(existingId);
-            changed = true;
-          }
+          this.remotePeers.delete(existingId);
+          changed = true;
         }
       }
 
@@ -343,7 +360,7 @@ export class RoomSyncEngine {
     const now = Date.now();
     let removed = false;
     for (const [pid, peer] of this.remotePeers.entries()) {
-      if (now - (peer.lastSeen || 0) > 12000) {
+      if (now - (peer.lastSeen || 0) > 10000) {
         this.remotePeers.delete(pid);
         removed = true;
       }
@@ -389,12 +406,12 @@ export class RoomSyncEngine {
   }
 
   syncNow() {
-    try {
-      const raw = localStorage.getItem(this._storageKey(this.roomCode));
-      if (raw) {
-        this._ingestStorageRoomPayload(raw);
-      }
-    } catch (_) {}
+    if (!this.wsConnected) {
+      try {
+        const raw = localStorage.getItem(this._storageKey(this.roomCode));
+        if (raw) this._ingestStorageRoomPayload(raw);
+      } catch (_) {}
+    }
     this._sendNetwork({
       type: 'heartbeat',
       peer: this.localPeer,
@@ -406,18 +423,18 @@ export class RoomSyncEngine {
     if (this.fastSyncTimer) clearInterval(this.fastSyncTimer);
     this.fastSyncTimer = setInterval(() => {
       this.localPeer.lastSeen = Date.now();
-      try {
-        const raw = localStorage.getItem(this._storageKey(this.roomCode));
-        if (raw) {
-          this._ingestStorageRoomPayload(raw);
-        }
-      } catch (_) {}
+      if (!this.wsConnected) {
+        try {
+          const raw = localStorage.getItem(this._storageKey(this.roomCode));
+          if (raw) this._ingestStorageRoomPayload(raw);
+        } catch (_) {}
+      }
       this._sendNetwork({
         type: 'heartbeat',
         peer: this.localPeer,
         config: this.roomConfig
-      }, true);
-    }, 300);
+      }, !this.wsConnected);
+    }, 350);
   }
 
   joinRoom(roomCode, nickname, initialCharId, configPatch = {}) {
@@ -445,26 +462,28 @@ export class RoomSyncEngine {
 
     this._setupBroadcastChannel(this.roomCode);
 
-    try {
-      const raw = localStorage.getItem(this._storageKey(this.roomCode));
-      if (raw) {
-        const doc = JSON.parse(raw);
-        if (doc.config && Object.keys(configPatch).length === 0) {
-          this.roomConfig = { ...this.roomConfig, ...doc.config };
-        }
-        if (doc.peers) {
-          for (const [pid, pdata] of Object.entries(doc.peers)) {
-            if (pid !== this.clientId && now - (pdata.lastSeen || 0) < 12000) {
-              this.remotePeers.set(pid, {
-                ...pdata,
-                joinedAt: pdata.joinedAt || now,
-                lastSeen: now
-              });
+    if (!this.wsConnected) {
+      try {
+        const raw = localStorage.getItem(this._storageKey(this.roomCode));
+        if (raw) {
+          const doc = JSON.parse(raw);
+          if (doc.config && Object.keys(configPatch).length === 0) {
+            this.roomConfig = { ...this.roomConfig, ...doc.config };
+          }
+          if (doc.peers) {
+            for (const [pid, pdata] of Object.entries(doc.peers)) {
+              if (pid !== this.clientId && now - (pdata.lastSeen || 0) < 10000) {
+                this.remotePeers.set(pid, {
+                  ...pdata,
+                  joinedAt: pdata.joinedAt || now,
+                  lastSeen: now
+                });
+              }
             }
           }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
 
     this._reconcileSeatsAndCharacters();
     this._sendNetwork({
