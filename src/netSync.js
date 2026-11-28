@@ -1,12 +1,11 @@
-// Room & Multiplayer Sync Engine v2.5
-// Instant, zero-F5 synchronization on every action:
-// - BroadcastChannel (instant same-origin tab-to-tab push)
-// - localStorage + storage event + immediate micro-poll/broadcast burst (works across regular tab & Incognito/Private window on same origin)
-// - WebSocket relay (supports cross-device / cross-window broadcast with room filtering)
+// Room & Multiplayer Sync Engine v2.6
+// Designed to synchronize room state across:
+// - Regular tab <-> Incognito/Private tab (same origin via localStorage + storage events + fast loop + BroadcastChannel)
+// - Cross-device / cross-origin / isolated contexts via WebSocket room relay + WebRTC peer channels
 
-const DEFAULT_PUBLIC_RELAYS = [
-  'wss://ws.ifelse.io',
-  'wss://socketsbay.com/wss/v2/1/demo/'
+const DEFAULT_WS_RELAYS = [
+  'wss://socketsbay.com/wss/v2/1/demo/',
+  'wss://ws.ifelse.io'
 ];
 
 export class RoomSyncEngine {
@@ -17,8 +16,8 @@ export class RoomSyncEngine {
     this.bc = null;
     this.ws = null;
     this.wsUrl = '';
+    this.wsStatus = 'disconnected'; // 'disconnected' | 'connecting' | 'connected'
     this.wsConnected = false;
-    this.heartbeatTimer = null;
     this.fastSyncTimer = null;
     this.lastRenderSignature = '';
 
@@ -53,7 +52,7 @@ export class RoomSyncEngine {
   }
 
   _storageKey(room) {
-    return `tangled_thieves_v25_room_${encodeURIComponent(room)}`;
+    return `tangled_thieves_v26_room_${encodeURIComponent(room)}`;
   }
 
   _bindStorageEvents() {
@@ -90,7 +89,7 @@ export class RoomSyncEngine {
     }
     if (typeof BroadcastChannel !== 'undefined') {
       try {
-        this.bc = new BroadcastChannel(`tangled_thieves_v25_${room}`);
+        this.bc = new BroadcastChannel(`tangled_thieves_v26_${room}`);
         this.bc.onmessage = (event) => {
           const msg = event.data;
           if (!msg || msg.senderId === this.clientId) return;
@@ -110,25 +109,29 @@ export class RoomSyncEngine {
       this.ws = null;
     }
     this.wsConnected = false;
+    this.wsStatus = 'disconnected';
 
     const candidates = cleanUrl
       ? [cleanUrl]
-      : (autoFallback ? DEFAULT_PUBLIC_RELAYS : []);
+      : (autoFallback ? DEFAULT_WS_RELAYS : []);
 
-    this.wsUrl = cleanUrl || (candidates[0] || '');
+    this.wsUrl = cleanUrl || '';
     if (!candidates.length) {
       this._emitUpdate(true);
       return;
     }
 
+    this.wsStatus = 'connecting';
+    this._emitUpdate(true);
+
     const tryConnectAt = (idx) => {
       if (idx >= candidates.length) {
         this.wsConnected = false;
+        this.wsStatus = 'disconnected';
         this._emitUpdate(true);
         return;
       }
       const target = candidates[idx];
-      this.wsUrl = target;
       let opened = false;
       try {
         const socket = new WebSocket(target);
@@ -139,12 +142,14 @@ export class RoomSyncEngine {
             try { socket.close(); } catch (_) {}
             tryConnectAt(idx + 1);
           }
-        }, 2200);
+        }, 2500);
 
         socket.onopen = () => {
           clearTimeout(timer);
           opened = true;
+          this.wsUrl = target;
           this.wsConnected = true;
+          this.wsStatus = 'connected';
           this._sendNetwork({
             type: 'join_room',
             peer: this.localPeer,
@@ -166,7 +171,8 @@ export class RoomSyncEngine {
           clearTimeout(timer);
           if (this.ws === socket) {
             this.wsConnected = false;
-            this._emitUpdate();
+            this.wsStatus = 'disconnected';
+            this._emitUpdate(true);
           }
         };
 
@@ -195,12 +201,10 @@ export class RoomSyncEngine {
       ts: now
     };
 
-    // 1) Immediate BroadcastChannel push
     if (this.bc) {
       try { this.bc.postMessage(message); } catch (_) {}
     }
 
-    // 2) Immediate localStorage snapshot write (triggers storage event in other tabs/incognito + instant read)
     if (forceStorageWrite || payload.type !== 'input_state') {
       try {
         const key = this._storageKey(this.roomCode);
@@ -221,7 +225,6 @@ export class RoomSyncEngine {
       } catch (_) {}
     }
 
-    // 3) Immediate WebSocket relay push
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try {
         this.ws.send(JSON.stringify(message));
@@ -255,7 +258,13 @@ export class RoomSyncEngine {
               joinedAt: prev?.joinedAt || pdata.joinedAt || now,
               lastSeen: now
             };
-            if (!prev || prev.charId !== merged.charId || prev.ready !== merged.ready || prev.nickname !== merged.nickname) {
+            if (
+              !prev ||
+              prev.charId !== merged.charId ||
+              prev.ready !== merged.ready ||
+              prev.nickname !== merged.nickname ||
+              prev.seatIndex !== merged.seatIndex
+            ) {
               changed = true;
             }
             this.remotePeers.set(pid, merged);
@@ -393,7 +402,6 @@ export class RoomSyncEngine {
     }, true);
   }
 
-  // Fast 250ms poll + push so tabs/incognito windows stay synchronized immediately without F5
   _startFastSyncLoop() {
     if (this.fastSyncTimer) clearInterval(this.fastSyncTimer);
     this.fastSyncTimer = setInterval(() => {
@@ -409,7 +417,7 @@ export class RoomSyncEngine {
         peer: this.localPeer,
         config: this.roomConfig
       }, true);
-    }, 250);
+    }, 300);
   }
 
   joinRoom(roomCode, nickname, initialCharId, configPatch = {}) {
@@ -575,7 +583,7 @@ export class RoomSyncEngine {
     return JSON.stringify({
       room: this.roomCode,
       cfg: this.roomConfig,
-      ws: this.wsConnected,
+      ws: this.wsStatus,
       peers
     });
   }
@@ -590,6 +598,7 @@ export class RoomSyncEngine {
         peers: this.getAllPeersInRoom(),
         config: { ...this.roomConfig },
         wsConnected: this.wsConnected,
+        wsStatus: this.wsStatus,
         wsUrl: this.wsUrl
       });
     }
