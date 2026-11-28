@@ -188,59 +188,116 @@ function updateStartButtonState() {
   }
 }
 
-function renderOnlineLobby() {
+let lastRenderedLobbyKey = '';
+
+function formatJoinTime(ts) {
+  if (!ts) return '';
+  try {
+    const d = new Date(ts);
+    return d.toLocaleTimeString('vi-VN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch (_) {
+    return '';
+  }
+}
+
+function renderOnlineLobby(forceRender = false) {
+  // Do NOT wipe DOM while user is actively focusing/opening a character <select> inside onlinePlayerCards
+  const activeEl = document.activeElement;
+  if (!forceRender && activeEl && onlinePlayerCards.contains(activeEl) && activeEl.tagName === 'SELECT') {
+    updateStartButtonState();
+    return;
+  }
+
   const peers = roomSync.getAllPeersInRoom();
   latestOnlinePeers = peers;
   const joinedCount = Math.min(peers.length, selectedPlayerCount);
   const readyCount = peers.slice(0, selectedPlayerCount).filter(p => p.ready).length;
   const allOk = joinedCount === selectedPlayerCount && readyCount === selectedPlayerCount;
 
-  const wsBadge = roomSync.wsConnected ? ' · 🌐 WS Đã Kết Nối' : ' · 🗂️ Đa Tab / Ẩn Danh Sync';
+  const lobbyKey = JSON.stringify({
+    room: currentRoomCode,
+    count: selectedPlayerCount,
+    ws: roomSync.wsConnected,
+    peers: peers.map(p => ({
+      id: p.clientId,
+      nick: p.nickname,
+      char: p.charId,
+      seat: p.seatIndex,
+      joinedAt: p.joinedAt,
+      ready: !!p.ready,
+      self: !!p.isSelf
+    }))
+  });
+
+  if (!forceRender && lobbyKey === lastRenderedLobbyKey) {
+    updateStartButtonState();
+    return;
+  }
+  lastRenderedLobbyKey = lobbyKey;
+
+  const wsBadge = roomSync.wsConnected
+    ? ` · 🌐 WS Relay (${roomSync.wsUrl})`
+    : ' · 🗂️ Đa Tab / Ẩn Danh + Auto-WS';
   onlineLobbyStatus.classList.toggle('ready-all', allOk);
   if (allOk) {
-    onlineLobbyStatus.textContent = `✅ Đã đủ ${selectedPlayerCount}/${selectedPlayerCount} người trong ${currentRoomCode} & tất cả đã Sẵn sàng!${wsBadge}`;
+    onlineLobbyStatus.textContent = `✅ Đủ ${selectedPlayerCount}/${selectedPlayerCount} người trong ${currentRoomCode} & tất cả đã Sẵn sàng!${wsBadge}`;
   } else {
-    onlineLobbyStatus.textContent = `⏳ ${currentRoomCode}: Đã có ${joinedCount}/${selectedPlayerCount} người · Sẵn sàng ${readyCount}/${selectedPlayerCount}${wsBadge}. Hãy mở thêm tab / tab ẩn danh / máy khác cùng mã phòng để vào, chọn nhân vật & bấm Sẵn sàng!`;
+    onlineLobbyStatus.textContent = `⏳ ${currentRoomCode}: Đã vào ${joinedCount}/${selectedPlayerCount} người · Sẵn sàng ${readyCount}/${selectedPlayerCount}${wsBadge}. Mở tab / tab ẩn danh / máy khác cùng mã phòng, chọn nhân vật riêng & bấm Sẵn sàng!`;
   }
 
+  const takenByOtherMap = new Map();
+  peers.forEach(p => {
+    if (!p.isSelf && p.charId) {
+      takenByOtherMap.set(p.charId, p.nickname);
+    }
+  });
+
   onlinePlayerCards.innerHTML = '';
-  for (let i = 0; i < selectedPlayerCount; i++) {
-    const peer = peers[i];
+  for (let seatIdx = 0; seatIdx < selectedPlayerCount; seatIdx++) {
+    const peerAtSeat = peers.find(p => p.seatIndex === seatIdx) || null;
     const card = document.createElement('div');
-    if (!peer) {
+    const joinOrderLabel = seatIdx === 0 ? 'Vào #1 · Chủ phòng' : `Vào #${seatIdx + 1}`;
+
+    if (!peerAtSeat) {
       card.className = 'online-slot-card';
       card.innerHTML = `
         <div class="online-slot-top">
-          <span>Ghế #${i + 1}: Đang chờ vào phòng...</span>
-          <span class="ready-pill">Chờ kết nối</span>
+          <span>🪑 Ghế #${seatIdx + 1} (${joinOrderLabel}): Trống</span>
+          <span class="ready-pill">Chờ người vào</span>
         </div>
-        <div class="char-keys-hint">Mở tab / ẩn danh / máy khác & chọn cùng <b>${currentRoomCode}</b></div>
+        <div class="char-keys-hint">Mở tab / ẩn danh / máy khác & vào cùng <b>${currentRoomCode}</b> để giữ Ghế #${seatIdx + 1}.</div>
       `;
     } else {
-      const rosterObj = CHARACTER_ROSTER.find(c => c.id === peer.charId) || CHARACTER_ROSTER[i % CHARACTER_ROSTER.length];
-      card.className = `online-slot-card ${peer.ready ? 'is-ready' : ''}`;
+      const rosterObj = CHARACTER_ROSTER.find(c => c.id === peerAtSeat.charId) || CHARACTER_ROSTER[seatIdx % CHARACTER_ROSTER.length];
+      const timeStr = formatJoinTime(peerAtSeat.joinedAt);
+      card.className = `online-slot-card ${peerAtSeat.ready ? 'is-ready' : ''}`;
 
-      if (peer.isSelf) {
-        const optionsHtml = CHARACTER_ROSTER.map(c =>
-          `<option value="${c.id}" ${c.id === peer.charId ? 'selected' : ''}>${c.emoji} ${c.name}</option>`
-        ).join('');
+      if (peerAtSeat.isSelf) {
+        const optionsHtml = CHARACTER_ROSTER.map(c => {
+          const takenOwner = takenByOtherMap.get(c.id);
+          const isDisabled = !!takenOwner && c.id !== peerAtSeat.charId;
+          const labelSuffix = takenOwner && c.id !== peerAtSeat.charId ? ` (Đang chọn: ${takenOwner})` : '';
+          return `<option value="${c.id}" ${c.id === peerAtSeat.charId ? 'selected' : ''} ${isDisabled ? 'disabled' : ''}>${c.emoji} ${c.name}${labelSuffix}</option>`;
+        }).join('');
+
         card.innerHTML = `
           <div class="online-slot-top">
-            <span>${rosterObj.emoji} ${peer.nickname} <span class="peer-self-tag">BẠN</span></span>
-            <span class="ready-pill ${peer.ready ? 'ok' : ''}">${peer.ready ? '✔ Sẵn sàng' : 'Đang chọn'}</span>
+            <span>🪑 Ghế #${seatIdx + 1} · ${joinOrderLabel} · <b>${peerAtSeat.nickname}</b> <span class="peer-self-tag">BẠN</span></span>
+            <span class="ready-pill ${peerAtSeat.ready ? 'ok' : ''}">${peerAtSeat.ready ? '✔ Sẵn sàng' : 'Đang chọn'}</span>
           </div>
+          <div class="char-keys-hint">🕒 Vào lúc: ${timeStr}</div>
           <select class="char-select online-self-char-select">${optionsHtml}</select>
-          <button type="button" class="ready-toggle-btn online-self-ready-btn ${peer.ready ? 'is-ready' : ''}">
-            ${peer.ready ? '✅ Đã Sẵn Sàng (Bấm hủy)' : '✋ Xác Nhận Sẵn Sàng'}
+          <button type="button" class="ready-toggle-btn online-self-ready-btn ${peerAtSeat.ready ? 'is-ready' : ''}">
+            ${peerAtSeat.ready ? '✅ Đã Sẵn Sàng (Bấm hủy)' : '✋ Xác Nhận Sẵn Sàng'}
           </button>
         `;
       } else {
         card.innerHTML = `
           <div class="online-slot-top">
-            <span>${rosterObj.emoji} ${peer.nickname}</span>
-            <span class="ready-pill ${peer.ready ? 'ok' : ''}">${peer.ready ? '✔ Sẵn sàng' : 'Đang chọn'}</span>
+            <span>🪑 Ghế #${seatIdx + 1} · ${joinOrderLabel} · <b>${peerAtSeat.nickname}</b></span>
+            <span class="ready-pill ${peerAtSeat.ready ? 'ok' : ''}">${peerAtSeat.ready ? '✔ Sẵn sàng' : 'Đang chọn'}</span>
           </div>
-          <div class="char-keys-hint">Nhân vật: <b>${rosterObj.emoji} ${rosterObj.name}</b><br/>${rosterObj.memeTag}</div>
+          <div class="char-keys-hint">🕒 Vào lúc: ${timeStr} · Nhân vật: <b>${rosterObj.emoji} ${rosterObj.name}</b><br/>${rosterObj.memeTag}</div>
         `;
       }
     }
@@ -251,7 +308,12 @@ function renderOnlineLobby() {
   if (selfCharSel) {
     selfCharSel.addEventListener('change', (e) => {
       const chosenId = e.target.value;
-      roomSync.setLocalCharacter(chosenId);
+      const res = roomSync.setLocalCharacter(chosenId, CHARACTER_ROSTER.map(c => c.id));
+      if (!res.ok) {
+        showToast('⚠️ Nhân vật này đã được người chơi khác trong phòng chọn!');
+        renderOnlineLobby(true);
+        return;
+      }
       sfx.pickup();
     });
   }
@@ -301,7 +363,8 @@ function setPlayMode(mode) {
       traitorEnabled: !!chkTraitor.checked,
       aiAssistEnabled: !!chkAiAssist.checked
     });
-    renderOnlineLobby();
+    roomSync.connectWebSocket(onlineWsInput.value, true);
+    renderOnlineLobby(true);
   } else {
     selfCharSection.classList.remove('hidden');
     onlineWaitingSection.classList.add('hidden');
