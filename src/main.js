@@ -1370,7 +1370,7 @@ function downloadSlowMoReplay() {
   link.href = fallbackCanvas.toDataURL('image/png');
   link.click();
   showToast("📸 Đã lưu ảnh Highlight quay chậm!");
-}tangled-thieves
+}
 
 function downloadShareCard() {
   const shareCanvas = document.createElement('canvas');
@@ -1420,7 +1420,7 @@ function downloadShareCard() {
   link.href = shareCanvas.toDataURL('image/png');
   link.click();
   showToast("📸 Đã tải thẻ ảnh Báo Thủ về máy!");
-}tangled-thieves
+}
 
 // --- UI Event Listeners ---
 function safeInitGame() {
