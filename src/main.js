@@ -1986,7 +1986,7 @@ function getViralAward() {
 function completeLevel() {
   gameState = 'clear';
   sfx.win();
-  confetti({ particleCount: 95, spread: 75, origin: { y: 0.6 } });
+  try { if (typeof confetti === 'function') confetti({ particleCount: 95, spread: 75, origin: { y: 0.6 } }); } catch (_) {}
 
   const award = getViralAward();
   document.getElementById('award-name').textContent = award.name;
