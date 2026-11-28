@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tangled Thieves v3 — Đạo Chích Dính Chùm 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- HUD Top Bar -->
+    <div id="hud" class="hidden">
+      <div class="hud-left">
+        <div class="badge level-badge">
+          <span class="badge-icon">🏰</span>
+          <div>
+            <div class="badge-label">MÀN CHƠI</div>
+            <div id="hud-level" class="badge-value">1 / 3 — Bàn Trà Chiều</div>
+          </div>
+        </div>
+        <div class="badge loot-badge">
+          <span class="badge-icon">💎</span>
+          <div>
+            <div class="badge-label">KHO BÁU</div>
+            <div id="hud-loot" class="badge-value">0 / 3</div>
+          </div>
+        </div>
+        <div class="badge rope-badge">
+          <span class="badge-icon" id="hud-rope-icon">🪢</span>
+          <div>
+            <div class="badge-label">LOẠI DÂY</div>
+            <div id="hud-rope-type" class="badge-value">Đàn Hồi</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="tension-meter">
+          <div class="tension-label">LỰC CĂNG DÂY · <span id="hud-room-tag">PHÒNG #101</span></div>
+          <div class="tension-bar-bg">
+            <div id="tension-bar" class="tension-bar-fill"></div>
+          </div>
+        </div>
+        <div class="alert-meter">
+          <div class="alert-label">ĐỘ ỒN CHỦ NHÀ</div>
+          <div class="alert-bar-bg">
+            <div id="alert-bar" class="alert-bar-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="badge timer-badge">
+          <span class="badge-icon">⏱️</span>
+          <div id="hud-timer" class="badge-value">00:00</div>
+        </div>
+        <button id="btn-whistle" class="icon-btn" title="Huýt Sáo Hiện Dây Tàng Hình (H)">🎵</button>
+        <button id="btn-tiltshift" class="icon-btn active-tool" title="Bật/Tắt Tilt-Shift DoF">📷</button>
+        <button id="btn-sound" class="icon-btn" title="Bật/Tắt Âm Thanh">🔊</button>
+        <button id="btn-restart" class="icon-btn" title="Chơi Lại Màn">🔄</button>
+        <button id="btn-lobby" class="icon-btn" title="Về Sảnh Chọn Người Chơi">🏠</button>
+      </div>
+    </div>
+
+    <!-- Bottom Controls Hint -->
+    <div id="controls-bar" class="hidden"></div>
+
+    <!-- Dynamic Floating Toast -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Start / Lobby Screen Overlay -->
+    <div id="screen-start" class="overlay">
+      <div class="card hero-card">
+        <div class="pill-tag">✨ 3D DIORAMA TOY-WORLD · TỐI ĐA 5 NGƯỜI CHƠI</div>
+        <h1 class="game-title">SOUL-LINK <span>HEIST</span></h1>
+        <p class="game-subtitle">Đạo Chích Dính Chùm — Bắn Ná Đồng Đội, Cướp Kho Báu Tí Hon!</p>
+
+        <!-- Step 1: Player Count (1 - 5) & Room -->
+        <div class="lobby-section">
+          <div class="lobby-row-top">
+            <div class="lobby-label">1. CHỌN SỐ LƯỢNG NGƯỜI CHƠI (TỐI ĐA 5)</div>
+            <div class="room-box">
+              <span>Phòng:</span>
+              <select id="select-room" class="room-select">
+                <option value="101">Phòng #101 (Băng Trộm Tí Hon)</option>
+                <option value="202">Phòng #202 (Giờ G Đột Nhập)</option>
+                <option value="303">Phòng #303 (Đêm Trắng Bảo Tàng)</option>
+                <option value="custom">Tạo Phòng Mới...</option>
+              </select>
+              <input id="custom-room-input" class="room-input hidden" type="text" maxlength="12" placeholder="Mã phòng..." />
+            </div>
+          </div>
+          <div id="player-count-selector" class="count-pills">
+            <button type="button" class="count-btn" data-count="1">1 Người</button>
+            <button type="button" class="count-btn active" data-count="2">2 Người</button>
+            <button type="button" class="count-btn" data-count="3">3 Người</button>
+            <button type="button" class="count-btn" data-count="4">4 Người</button>
+            <button type="button" class="count-btn" data-count="5">5 Người</button>
+          </div>
+        </div>
+
+        <!-- Step 2: Character Selection (up to 5 characters) -->
+        <div class="lobby-section">
+          <div class="lobby-label">2. CHỌN NHÂN VẬT CHO TỪNG NGƯỜI CHƠI</div>
+          <div id="character-slots" class="char-slots-grid"></div>
+        </div>
+
+        <!-- Step 3: Modes (Traitor & AI Partner) -->
+        <div class="lobby-options-row">
+          <label class="toggle-chip">
+            <input type="checkbox" id="chk-traitor" />
+            <span>🕵️ Kẻ Phản Bội Ngầm (làm rơi đồ & đánh thức Chủ Nhà!)</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="chk-ai-assist" checked />
+            <span>🤝 Đồng đội phụ trợ thông minh khi thiếu người</span>
+          </label>
+        </div>
+
+        <div class="mode-buttons">
+          <button id="btn-play-coop" class="btn-primary">
+            🚀 BẮT ĐẦU PHI VỤ NGAY!
+          </button>
+        </div>
+        <div class="tip-line">💡 Mẹo: Khi có ≥ 3 nhân vật, 2 người giữ phím bám sàn làm trụ có thể bắn người thứ 3 bay vọt cực cao! Bấm <kbd>H</kbd> để huýt sáo soi dây tàng hình.</div>
+      </div>
+    </div>
+
+    <!-- Stage Clear / Viral Report Overlay -->
+    <div id="screen-clear" class="overlay hidden">
+      <div class="card result-card">
+        <div id="clear-tag" class="pill-tag">🎉 PHI VỤ THÀNH CÔNG!</div>
+        <h2 id="clear-title" class="result-title">THOÁT HIỂM NGOẠN MỤC</h2>
+
+        <div id="viral-award-box" class="award-box">
+          <div class="award-badge">🏆 DANH HIỆU BÁO THỦ</div>
+          <div id="award-name" class="award-name">Chúa Tể Kéo Tạ</div>
+          <div id="award-desc" class="award-desc">Kéo căng dây cực đại và làm đồng đội bay tự do trên không!</div>
+        </div>
+
+        <!-- 5s Slow-Mo Highlight Replay Preview -->
+        <div id="replay-box" class="replay-box">
+          <div class="replay-header">
+            <span>🎬 HIGHLIGHT REPLAY QUAY CHẬM (5 GIÂY)</span>
+            <span id="replay-status" class="replay-tag">Sẵn sàng</span>
+          </div>
+          <video id="replay-video" class="replay-video hidden" controls loop playsinline></video>
+          <canvas id="replay-preview-canvas" class="replay-canvas"></canvas>
+        </div>
+
+        <div class="stats-row">
+          <div class="stat-box">
+            <div class="stat-num" id="stat-time">00:34</div>
+            <div class="stat-lbl">Thời gian</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-num" id="stat-slings">12</div>
+            <div class="stat-lbl">Pha Bắn Ná</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-num" id="stat-falls">3</div>
+            <div class="stat-lbl">Lần Rơi Vực</div>
+          </div>
+        </div>
+
+        <div class="result-actions">
+          <button id="btn-download-replay" class="btn-secondary">🎥 Tải Clip Quay Chậm</button>
+          <button id="btn-share-card" class="btn-secondary">📸 Tải Thẻ Báo Thủ (PNG)</button>
+          <button id="btn-next-level" class="btn-primary">Màn Tiếp Theo ➡️</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
