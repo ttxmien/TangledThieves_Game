@@ -1,4 +1,4 @@
-// Room & Multiplayer Sync Engine v2.8
+// Room & Multiplayer Sync Engine v2.9
 // Fixes all previous v2.3-v2.6 issues:
 // 1) Never connects to fake public echo servers (which echoed messages back to sender and never synced peers).
 // 2) Auto-connects to local/LAN/cloud WebSocket Room Relay (ws://<host>:8787 or custom wss://) for true cross-device & regular <-> Incognito sync.
@@ -60,7 +60,7 @@ export class RoomSyncEngine {
   }
 
   _storageKey(room) {
-    return `tangled_thieves_v28_room_${encodeURIComponent(room)}`;
+    return `tangled_thieves_v29_room_${encodeURIComponent(room)}`;
   }
 
   _bindStorageEvents() {
@@ -93,7 +93,7 @@ export class RoomSyncEngine {
     }
     if (typeof BroadcastChannel !== 'undefined') {
       try {
-        this.bc = new BroadcastChannel(`tangled_thieves_v28_${room}`);
+        this.bc = new BroadcastChannel(`tangled_thieves_v29_${room}`);
         this.bc.onmessage = (event) => {
           const msg = event.data;
           if (!msg || msg.senderId === this.clientId) return;

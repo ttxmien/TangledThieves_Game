@@ -58,7 +58,7 @@ Chào mừng băng đạo chích tí hon đến với **Tangled Thieves**! Bạn
 * Ở màn tổng kết, game trao danh hiệu vui dựa trên lối chơi của cả đội (như *Pháo Thủ Bắn Đồng Đội*, *Cục Tạ Vàng*, *Đôi Bạn Cùng Lùi*...), cho phép **xem lại/tải clip quay chậm** và **tải thẻ ảnh PNG Báo Thủ** để chia sẻ cùng bạn bè.
 
 ---
-## 🌐 Chạy Chế Độ Nhiều Người Chơi Online (v2.8)
+## 🌐 Chạy Chế Độ Nhiều Người Chơi Online (v2.9)
 1. **Chạy WebSocket Room Relay Server** (để đồng bộ tức thì giữa **Tab Thường ↔ Tab Ẩn Danh** và **2 Máy Khác Nhau**):
    ```bash
    npm install

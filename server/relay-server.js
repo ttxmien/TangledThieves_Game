@@ -1,4 +1,4 @@
-// Stateful WebSocket Room Relay Server for Tangled Thieves v2.8
+// Stateful WebSocket Room Relay Server for Tangled Thieves v2.9
 // Run with: npm run relay (listens on ws://localhost:8787 or PORT env var)
 import { WebSocketServer } from 'ws';
 
@@ -178,4 +178,4 @@ setInterval(() => {
   }
 }, 2000);
 
-console.log(`[Tangled Thieves v2.8 Relay] WebSocket Room Server running on ws://localhost:${PORT}`);
+console.log(`[Tangled Thieves v2.9 Relay] WebSocket Room Server running on ws://localhost:${PORT}`);

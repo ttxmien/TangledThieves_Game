@@ -232,16 +232,11 @@ function renderOnlineLobby(forceRender = false) {
   }
   lastRenderedLobbyKey = lobbyKey;
 
-  const wsBadge = roomSync.wsConnected
-    ? ` · 🌐 Đã nối Room Server (${roomSync.wsUrl}) — Đa máy & Ẩn danh OK`
-    : (roomSync.wsStatus === 'connecting'
-      ? ` · 🔄 Đang kết nối Room Server (${roomSync.wsUrl})...`
-      : ' · 🗂️ Chế độ cùng trình duyệt (Chạy `npm run relay` hoặc nhập URL WS để nối Ẩn danh & Đa máy)');
   onlineLobbyStatus.classList.toggle('ready-all', allOk);
   if (allOk) {
-    onlineLobbyStatus.textContent = `✅ Đủ ${selectedPlayerCount}/${selectedPlayerCount} người trong ${currentRoomCode} & tất cả đã Sẵn sàng!${wsBadge}`;
+    onlineLobbyStatus.textContent = `✅ Đủ ${selectedPlayerCount}/${selectedPlayerCount} người trong ${currentRoomCode} & tất cả đã Sẵn sàng!`;
   } else {
-    onlineLobbyStatus.textContent = `⏳ ${currentRoomCode}: Đã vào ${joinedCount}/${selectedPlayerCount} người · Sẵn sàng ${readyCount}/${selectedPlayerCount}${wsBadge}. Mở tab / tab ẩn danh / máy khác cùng mã phòng, chọn nhân vật riêng & bấm Sẵn sàng!`;
+    onlineLobbyStatus.textContent = `⏳ ${currentRoomCode}: Đã vào ${joinedCount}/${selectedPlayerCount} người · Sẵn sàng ${readyCount}/${selectedPlayerCount}`;
   }
 
   const takenByOtherMap = new Map();
